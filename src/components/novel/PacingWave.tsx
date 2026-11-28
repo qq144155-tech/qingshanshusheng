@@ -22,7 +22,8 @@ export function PacingWave({ text }: { text: string }) {
   const bounds = [0, 0.3, 0.6, 0.85, 1];
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-panel/60 px-2 sm:gap-3 sm:px-4" data-testid="pacing-wave">
+    <div className="flex shrink-0 flex-col gap-1 border-b border-border bg-panel/60 px-3 py-1.5 sm:h-12 sm:flex-row sm:items-center sm:gap-3 sm:px-4 sm:py-0" data-testid="pacing-wave">
+      <div className="flex min-w-0 items-center gap-2 sm:flex-1">
       <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"><Activity className="h-3.5 w-3.5 text-primary" /><span className="hidden md:inline">节奏心电图</span></span>
       <div className="relative h-9 min-w-0 flex-1">
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
@@ -45,8 +46,9 @@ export function PacingWave({ text }: { text: string }) {
           ))}
         </div>
       </div>
-      <div role="status" className="flex max-w-[55%] shrink items-center sm:max-w-sm sm:shrink-0 gap-1.5 rounded-full border border-warn/40 bg-warn/10 px-3 py-1 text-[11px] text-warn">
-        <Lightbulb className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{p.advice}</span>
+      </div>
+      <div role="status" className="flex min-w-0 items-center gap-1.5 rounded-md border border-warn/40 bg-warn/10 px-2.5 py-1 text-[11px] text-warn sm:max-w-sm sm:shrink-0 sm:rounded-full sm:px-3">
+        <Lightbulb className="h-3.5 w-3.5 shrink-0" /><span className="line-clamp-2 sm:truncate">{p.advice}</span>
       </div>
     </div>
   );

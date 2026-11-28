@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen, ChevronDown, ChevronRight, Clock, FileText, Maximize2, Minimize2, Minus, Plus,
-  Shield, Sparkles, Library, AlertTriangle, Menu, PanelRight, ShieldAlert, Download, Settings, Crown, Gem, Users, Columns2, Keyboard, ShieldCheck, Wand2, Zap, Loader2, Square, Check,
-} from "lucide-react";
+  Shield, Sparkles, Library, AlertTriangle, Menu, PanelRight, ShieldAlert, Download, Settings, Crown, Gem, Users, Columns2, Keyboard, ShieldCheck, Wand2, Zap, Loader2, Square, Check, MoreHorizontal, } from "lucide-react";
 import { toast } from "sonner";
 import {
   BOOK_TITLE, DEFAULT_CHAPTER, VOLUMES, countWords, findChapter, readMinutes,
@@ -566,7 +565,7 @@ export function Workbench() {
       {!focus && (
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-panel px-2 sm:gap-3 sm:px-4">
           <button aria-label="打开目录与设定" onClick={() => setLeftOpen(true)} className="rounded-md p-2 text-muted-foreground hover:bg-secondary hover:text-foreground lg:hidden"><Menu className="h-5 w-5" /></button>
-          <div className="flex shrink-0 items-center gap-2 text-primary">
+          <div className="hidden shrink-0 items-center gap-2 text-primary sm:flex">
             <Wand2 className="h-5 w-5" />
             <span className="hidden text-sm font-semibold tracking-wide xl:inline">NovelCraft AI</span>
           </div>
@@ -594,9 +593,9 @@ export function Workbench() {
             {savedAt && <span className="flex items-center gap-1 text-xs"><Check className="h-3.5 w-3.5 text-primary" />已本地保存</span>}
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
-            <button onClick={runCompliance} aria-label="合规自测" className="flex items-center gap-1 rounded-md border border-warn/40 p-1.5 text-xs text-warn hover:bg-warn/10 md:px-2.5"><ShieldAlert className="h-4 w-4" /><span className="hidden md:inline">合规自测</span></button>
+            <button onClick={runCompliance} aria-label="合规自测" className="hidden sm:flex items-center gap-1 rounded-md border border-warn/40 p-1.5 text-xs text-warn hover:bg-warn/10 md:px-2.5"><ShieldAlert className="h-4 w-4" /><span className="hidden md:inline">合规自测</span></button>
             <DropdownMenu>
-              <DropdownMenuTrigger aria-label="导出" className="flex items-center gap-1 rounded-md border border-border p-1.5 text-xs text-muted-foreground hover:text-foreground md:px-2.5"><Download className="h-4 w-4" /><span className="hidden md:inline">导出</span></DropdownMenuTrigger>
+              <DropdownMenuTrigger aria-label="导出" className="hidden sm:flex items-center gap-1 rounded-md border border-border p-1.5 text-xs text-muted-foreground hover:text-foreground md:px-2.5"><Download className="h-4 w-4" /><span className="hidden md:inline">导出</span></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
                 <DropdownMenuLabel className="text-xs">当前章节</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => doExport("chapter", "txt")}>导出本章 .TXT</DropdownMenuItem>
@@ -607,13 +606,27 @@ export function Workbench() {
                 <DropdownMenuItem onSelect={() => doExport("volume", "md")}>导出全卷 .MD</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <button aria-label="系统设置" onClick={() => setSettingsOpen(true)} className={`relative rounded-md border border-border p-1.5 hover:text-foreground ${useByok ? "text-primary" : "text-muted-foreground"}`}><Settings className="h-4 w-4" /></button>
+            <button aria-label="系统设置" onClick={() => setSettingsOpen(true)} className={`relative hidden sm:block rounded-md border border-border p-1.5 hover:text-foreground ${useByok ? "text-primary" : "text-muted-foreground"}`}><Settings className="h-4 w-4" /></button>
+            <DropdownMenu>
+              <DropdownMenuTrigger aria-label="更多操作" className="rounded-md border border-border p-1.5 text-muted-foreground hover:text-foreground sm:hidden"><MoreHorizontal className="h-4 w-4" /></DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem onSelect={runCompliance}><ShieldAlert className="h-4 w-4 text-warn" />合规自测</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setSettingsOpen(true)}><Settings className="h-4 w-4" />系统设置</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setPricingOpen(true)}><Crown className="h-4 w-4 text-warn" />升级 VIP</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs">导出</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => doExport("chapter", "txt")}>导出本章 .TXT</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => doExport("chapter", "md")}>导出本章 .MD</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => doExport("volume", "txt")}>导出全卷 .TXT</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => doExport("volume", "md")}>导出全卷 .MD</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             <button
               data-testid="quota-capsule"
               onClick={() => setPricingOpen(true)}
               className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs tabular-nums ${quota <= 0 && !useByok ? "border-destructive/60 text-destructive" : "border-primary/50 text-primary"} hover:bg-primary/10`}
             >
-              <Gem className="h-3.5 w-3.5" />{useByok ? "自有 Key" : <>剩余 {formatQuota(quota)} 字</>}
+              <Gem className="h-3.5 w-3.5" />{useByok ? "自有 Key" : <><span className="hidden sm:inline">剩余 </span>{formatQuota(quota)}<span className="hidden sm:inline"> 字</span></>}
             </button>
             <button onClick={() => setPricingOpen(true)} className="hidden items-center gap-1 rounded-full bg-warn px-3 py-1 text-xs font-bold text-primary-foreground hover:opacity-90 sm:flex"><Crown className="h-3.5 w-3.5" />升级 VIP</button>
             <button aria-label="打开 AI 智囊" onClick={() => setRightOpen(true)} className="rounded-md bg-primary/15 p-1.5 text-primary xl:hidden"><PanelRight className="h-4 w-4" /></button>
@@ -632,7 +645,7 @@ export function Workbench() {
 
         {/* Editor */}
         <main className="relative flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center justify-end gap-1 px-3 pt-2 sm:px-6 sm:pt-3">
+          <div className="flex items-center justify-end gap-1 px-3 pt-1 sm:px-6 sm:pt-3">
             <button aria-label="减小字号" onClick={() => setFontSize((s) => Math.max(14, s - 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Minus className="h-4 w-4" /></button>
             <span className="w-12 text-center text-xs tabular-nums text-muted-foreground">{fontSize}px</span>
             <button aria-label="增大字号" onClick={() => setFontSize((s) => Math.min(28, s + 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Plus className="h-4 w-4" /></button>
