@@ -28,3 +28,6 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+- Plot continuation streams from src/routes/api/continue.ts via @lovable.dev/ai-gateway (openai/gpt-6-astra) as plain text; client typewriters it. Why: raw streaming response needs a server route.
+- Chapter text persists per chapter in localStorage (novelcraft:chapter:<id>). Why: phase 1 is local-first, no accounts.
