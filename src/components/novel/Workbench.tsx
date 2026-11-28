@@ -24,6 +24,7 @@ import { RelationsPanel } from "./RelationsPanel";
 import { ABPanel, type AB } from "./ABPanel";
 import { clampAffinity, type Relations, type Status, STATUSES } from "@/lib/relations";
 import { STYLES, type RefineId, type StyleId } from "@/lib/craft-prompts";
+import { useEditorTools } from "@/hooks/use-editor-tools";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { activeVolumes, editChapter, formatNovel, memoryContext } from "@/lib/workspace";
 import { OutlinePanel } from "./OutlinePanel";
@@ -48,6 +49,7 @@ const CARDS: { mode: Exclude<Mode, "director">; title: string; desc: string; ico
 export function Workbench() {
   const ws = useWorkspace();
   const { workspace, update, chapterId, setChapterId, text, setText, loaded, lore, setLore, found } = ws;
+  useEditorTools(loaded, ws.book.title, found?.chapter.title ?? "未选择章节", text);
   const volumes = activeVolumes(workspace);
   const BOOK_TITLE = ws.book.title;
   const [shelfOpen,setShelfOpen] = useState(false);

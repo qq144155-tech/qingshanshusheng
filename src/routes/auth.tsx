@@ -4,10 +4,12 @@ import { toast } from "sonner";
 import { BookOpen, Loader2 } from "lucide-react";
 import { LovableMark } from "@lovable.dev/cloud-auth-js/react";
 import { supabase } from "@/integrations/supabase/client";
+import { oauthReturnPath } from "@/lib/oauth-return-path";
 import { lovable } from "@/integrations/lovable/index";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({ meta: [{ title: "登录作者账号 · NovelCraft AI" }, { name: "description", content: "注册或登录作者账号，安全保存笔名与小说稿件。" }, { property: "og:title", content: "登录作者账号 · NovelCraft AI" }, { property: "og:description", content: "注册或登录作者账号，安全保存笔名与小说稿件。" }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }, { name: "robots", content: "noindex" }] }),
+  validateSearch: (s: Record<string, unknown>): { next?: string } => ({ next: oauthReturnPath(s["next"]) }),
   component: AuthPage,
 });
 
@@ -17,6 +19,7 @@ const social = "flex w-full items-center justify-center gap-2.5 rounded-md borde
 
 function AuthPage() {
   const navigate = useNavigate();
+  const next = oauthReturnPath(Route.useSearch().next);
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -32,10 +35,10 @@ function AuthPage() {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) { toast.error(error.message.includes("confirm") ? "邮箱尚未验证，请先点击邮件中的确认链接" : "邮箱或密码不正确"); return; }
         toast.success("登录成功");
-        navigate({ to: "/" });
+        navigate({ href: next });
       } else if (mode === "signup") {
         if (password.length < 6) { toast.error("密码至少 6 位"); return; }
-        const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin, data: { pen_name: penName.trim() } } });
+        const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: new URL(next, window.location.origin).href, data: { pen_name: penName.trim() } } });
         if (error) { toast.error(error.message.includes("registered") ? "该邮箱已注册，请直接登录" : "注册失败，请稍后重试"); return; }
         setSent("注册成功！我们已向你的邮箱发送确认邮件，点击邮件里的链接即可完成注册。");
       } else {
@@ -47,10 +50,10 @@ function AuthPage() {
   };
 
   const oauth = async (p: "google" | "lovable") => {
-    const r = await lovable.auth.signInWithOAuth(p, { redirect_uri: window.location.origin });
+    const r = await lovable.auth.signInWithOAuth(p, { redirect_uri: new URL(next, window.location.origin).href });
     if (r.error) { toast.error("登录失败，请重试"); return; }
     if (r.redirected) return;
-    navigate({ to: "/" });
+    navigate({ href: next });
   };
 
   const title = mode === "signin" ? "登录作者账号" : mode === "signup" ? "注册作者账号" : "找回密码";

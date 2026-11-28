@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "sdk_version": "3.6.0",
+  "path": "/mcp",
+  "auth": {
+    "type": "oauth",
+    "issuer": "https://ahcxbhuhrlvjxzzefsva.supabase.co/auth/v1",
+    "require_oauth_client_claim": true,
+    "accepted_audiences": [
+      "authenticated"
+    ]
+  },
+  "mcp": {
+    "server": {
+      "name": "qingshanshusheng",
+      "version": "1.0.0",
+      "title": "Qingshanshusheng"
+    },
+    "tools": [
+      {
+        "name": "list_books",
+        "title": "查看我的云端书架",
+        "description": "分页列出已授权作者的未归档作品及作品 ID；不会读取浏览器本地草稿。",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "offset": {
+              "default": 0,
+              "description": "从第几部作品开始，每页最多30部",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_chapters",
+        "title": "查看作品目录",
+        "description": "分页读取指定云端作品的有效分卷和章节 ID。",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "book_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "list_books 返回的作品 ID"
+            },
+            "offset": {
+              "default": 0,
+              "description": "章节起始位置，每页最多50章",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "book_id"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "read_chapter",
+        "title": "阅读章节片段",
+        "description": "只读获取本人指定云端章节的有界正文片段；不会修改稿件或调用付费 AI。",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "book_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "作品 ID"
+            },
+            "chapter_id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "list_chapters 返回的章节 ID"
+            },
+            "offset": {
+              "default": 0,
+              "description": "正文字符起始位置",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "length": {
+              "default": 4000,
+              "description": "最多读取8000字符",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8000
+            }
+          },
+          "required": [
+            "book_id",
+            "chapter_id"
+          ],
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      }
+    ]
+  }
+}

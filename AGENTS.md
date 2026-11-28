@@ -46,3 +46,6 @@ use the editor.
 - Send the three outline levels and unresolved foreshadows to all writing and studio prompts; AI suggestions require explicit adoption and exact-source checks. Why: long-form memory and stale-report protection avoid unwanted manuscript edits.
 - Zen mode hides director, lore overlays, side panels, and refinement tools but keeps an always-visible exit control. Why: mobile editing must stay distraction-free without trapping the author.
 - Bind workspace mutations to the current account and abort/clear AI drafts on identity changes; merge conflicting guest lore as unlocked alternate cards. Why: delayed AI output must not leak between accounts or silently replace locked rules.
+
+- MCP exposes read-only owner-scoped cloud bookshelf tools with OAuth client-claim validation; browser WebMCP reads only the mounted editor. Why: assistant connections must not bypass RLS, consume quota, or mutate drafts.
+- OAuth consent returns through a canonical same-origin next path across all login methods. Why: preserve authorization requests without open redirects.
