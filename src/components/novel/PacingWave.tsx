@@ -22,8 +22,8 @@ export function PacingWave({ text }: { text: string }) {
   const bounds = [0, 0.3, 0.6, 0.85, 1];
 
   return (
-    <div className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel/60 px-4" data-testid="pacing-wave">
-      <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"><Activity className="h-3.5 w-3.5 text-primary" />节奏心电图</span>
+    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-panel/60 px-2 sm:gap-3 sm:px-4" data-testid="pacing-wave">
+      <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"><Activity className="h-3.5 w-3.5 text-primary" /><span className="hidden md:inline">节奏心电图</span></span>
       <div className="relative h-9 min-w-0 flex-1">
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
           <defs>
@@ -39,13 +39,13 @@ export function PacingWave({ text }: { text: string }) {
         </svg>
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex text-[10px]">
           {PHASES.map((ph, i) => (
-            <span key={ph} style={{ width: `${((bounds[i + 1] ?? 1) - (bounds[i] ?? 0)) * 100}%` }} className={`pl-1 ${p.phase === ph ? "font-semibold text-primary" : "text-muted-foreground/70"}`}>
+            <span key={ph} style={{ width: `${((bounds[i + 1] ?? 1) - (bounds[i] ?? 0)) * 100}%` }} className={`truncate pl-1 ${p.phase === ph ? "font-semibold text-primary" : "text-muted-foreground/70"}`}>
               {ph}{i < 3 ? " →" : ""}
             </span>
           ))}
         </div>
       </div>
-      <div role="status" className="flex max-w-sm shrink-0 items-center gap-1.5 rounded-full border border-warn/40 bg-warn/10 px-3 py-1 text-[11px] text-warn">
+      <div role="status" className="flex max-w-[55%] shrink items-center sm:max-w-sm sm:shrink-0 gap-1.5 rounded-full border border-warn/40 bg-warn/10 px-3 py-1 text-[11px] text-warn">
         <Lightbulb className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{p.advice}</span>
       </div>
     </div>

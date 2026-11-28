@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen, ChevronDown, ChevronRight, Clock, FileText, Maximize2, Minimize2, Minus, Plus,
-  Shield, Sparkles, Library, AlertTriangle, Users, Columns2, Keyboard, ShieldCheck, Wand2, Zap, Loader2, Square, Check,
+  Shield, Sparkles, Library, AlertTriangle, Menu, PanelRight, ShieldAlert, Download, Settings, Crown, Gem, Users, Columns2, Keyboard, ShieldCheck, Wand2, Zap, Loader2, Square, Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -12,6 +12,14 @@ import { LorePanel } from "./LorePanel";
 import { LinkedEditor } from "./LinkedEditor";
 import { CraftTools, type Hook } from "./CraftTools";
 import { PacingWave } from "./PacingWave";
+import { PricingDialog } from "./PricingDialog";
+import { SettingsDialog } from "./SettingsDialog";
+import { CompliancePanel } from "./CompliancePanel";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { FREE_QUOTA, deduct, formatQuota, type Byok } from "@/lib/quota";
+import { applyReplacements, scanCompliance, type Hit } from "@/lib/compliance";
+import { downloadText, toMd, toTxt } from "@/lib/export";
 import { RelationsPanel } from "./RelationsPanel";
 import { ABPanel, type AB } from "./ABPanel";
 import { DEFAULT_RELATIONS, clampAffinity, type Relations, type Status, STATUSES } from "@/lib/relations";
@@ -47,6 +55,39 @@ export function Workbench() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [leftTab, setLeftTab] = useState<"toc" | "lore" | "people">("toc");
   const [abMode, setAbMode] = useState(false);
+  const [quota, setQuota] = useState(FREE_QUOTA);
+  const [byok, setByok] = useState<Byok>({ provider: "builtin", apiKey: "", baseUrl: "" });
+  const [pricingOpen, setPricingOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hits, setHits] = useState<Hit[] | null>(null);
+  const [leftOpen, setLeftOpen] = useState(false);
+  const [rightOpen, setRightOpen] = useState(false);
+  const quotaRef = useRef(quota);
+  quotaRef.current = quota;
+  useEffect(() => {
+    const q = localStorage.getItem("novelcraft:quota");
+    if (q !== null && !Number.isNaN(Number(q))) setQuota(Number(q));
+    try {
+      const b = localStorage.getItem("novelcraft:byok");
+      if (b) setByok(JSON.parse(b) as Byok);
+    } catch { /* ignore */ }
+  }, []);
+  const useByok = byok.provider !== "builtin" && !!byok.apiKey;
+  const spend = (generated: string) => {
+    if (useByok) return;
+    const used = countWords(generated);
+    setQuota((q) => { const n = deduct(q, used); localStorage.setItem("novelcraft:quota", String(n)); return n; });
+  };
+  const spendBuiltin = (generated: string) => {
+    const used = countWords(generated);
+    setQuota((q) => { const n = deduct(q, used); localStorage.setItem("novelcraft:quota", String(n)); return n; });
+  };
+  const ensureQuota = () => {
+    if (useByok || quotaRef.current > 0) return true;
+    setPricingOpen(true);
+    toast.error("AI 字数额度已用完，请升级或购买加油包");
+    return false;
+  };
   const [ab, setAb] = useState<AB>({ a: "", b: "", fused: "" });
   const [rel, setRel] = useState<Relations>(DEFAULT_RELATIONS);
   const [relLoaded, setRelLoaded] = useState(false);
@@ -124,6 +165,8 @@ export function Workbench() {
     if (busy) { toast.warning("AI 生成中，请先停止"); return; }
     setLoaded(false);
     setChapterId(id);
+    setLeftOpen(false);
+    setHits(null);
   };
 
   const scrollBottom = () => {
@@ -158,6 +201,7 @@ export function Workbench() {
     rules: lockedRules(lore).map((l) => l.rule),
     lore: lore.map((l) => `${l.name}${l.realm ? `（${l.realm}）` : ""}：${l.desc}`).join("\n").slice(0, 4000),
     style,
+    ...(byok.provider !== "builtin" && byok.apiKey ? { byok: { provider: byok.provider, apiKey: byok.apiKey, baseUrl: byok.baseUrl } } : {}),
   });
 
   /** Reads a /api/continue text stream, calling onChunk for each piece. */
@@ -171,10 +215,17 @@ export function Workbench() {
     if (!res.ok || !res.body) throw new Error((await res.text()) || "生成失败");
     const reader = res.body.getReader();
     const dec = new TextDecoder();
-    for (;;) {
-      const { value, done: d } = await reader.read();
-      if (d) break;
-      onChunk(dec.decode(value, { stream: true }));
+    let all = "";
+    try {
+      for (;;) {
+        const { value, done: d } = await reader.read();
+        if (d) break;
+        const chunk = dec.decode(value, { stream: true });
+        all += chunk;
+        onChunk(chunk);
+      }
+    } finally {
+      spend(all);
     }
   };
 
@@ -184,6 +235,8 @@ export function Workbench() {
 
   /** Streams AI text from /api/continue into the chapter using the given render. */
   const streamInto = async (key: string, extra: object, render: (acc: string) => (t: string) => string, scroll = true) => {
+    if (!ensureQuota()) return false;
+    setRightOpen(false);
     setBusy(key);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -201,6 +254,7 @@ export function Workbench() {
   };
 
   const runAB = async (extra: object) => {
+    if (!ensureQuota()) return false;
     setBusy("ab");
     setAb({ a: "", b: "", fused: "" });
     const ctrl = new AbortController();
@@ -214,7 +268,7 @@ export function Workbench() {
   };
 
   const runFuse = async () => {
-    if (busy || !ab.a || !ab.b) return;
+    if (busy || !ab.a || !ab.b || !ensureQuota()) return;
     setBusy("fuse");
     setAb((x) => ({ ...x, fused: "" }));
     const ctrl = new AbortController();
@@ -229,6 +283,7 @@ export function Workbench() {
     if (busy || !t.trim()) return;
     const base = areaRef.current?.value ?? text;
     setAb({ a: "", b: "", fused: "" });
+    setRightOpen(false);
     setBusy("adopt");
     const tw = typewrite(appendRender(base), true);
     tw.push(t.trim());
@@ -238,7 +293,7 @@ export function Workbench() {
   };
 
   const analyzeRelations = async () => {
-    if (busy) return;
+    if (busy || !ensureQuota()) return;
     setBusy("relations");
     try {
       const characters = lore.filter((l) => l.category === "character").map((l) => l.name);
@@ -323,7 +378,7 @@ export function Workbench() {
   };
 
   const fetchHooks = async () => {
-    if (busy) return;
+    if (busy || !ensureQuota()) return;
     setBusy("hooks");
     setHooks([]);
     try {
@@ -331,6 +386,7 @@ export function Workbench() {
       const data = (await res.json()) as { hooks?: Hook[]; error?: string };
       if (!res.ok || !data.hooks) throw new Error(data.error ?? "生成失败");
       setHooks(data.hooks);
+      spendBuiltin(data.hooks.map((h) => h.text).join(""));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "生成失败");
     }
@@ -343,6 +399,7 @@ export function Workbench() {
     const cut = full.lastIndexOf("\n");
     const base = cut >= 0 ? full.slice(0, cut) : "";
     setHooks([]);
+    setRightOpen(false);
     setBusy("adopt");
     const tw = typewrite((acc) => () => (base ? base.replace(/\s*$/, "") + "\n\n" : "") + acc, true);
     tw.push(h.text.trim());
@@ -353,58 +410,58 @@ export function Workbench() {
 
   const stop = () => abortRef.current?.abort();
 
+  const runCompliance = () => {
+    const found = scanCompliance(areaRef.current?.value ?? text);
+    setHits(found);
+    if (!found.length) toast.success("合规自测通过，未发现敏感词");
+  };
+  const replaceHits = (list: Hit[]) => {
+    const next = applyReplacements(areaRef.current?.value ?? text, list);
+    setText(next);
+    setHits(scanCompliance(next));
+    toast.success(`已替换 ${list.length} 处`);
+  };
+  const jumpTo = (h: Hit) => {
+    const el = areaRef.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(h.start, h.end);
+  };
+  // Keep highlights in sync while the author edits during a scan.
+  useEffect(() => {
+    if (hits) setHits(scanCompliance(text));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
+
+  const chapterBody = (id: string, initial: string) => (id === chapterId ? text : localStorage.getItem(KEY(id)) ?? initial);
+  const doExport = (scope: "chapter" | "volume", fmt: "txt" | "md") => {
+    const vol = found?.volume;
+    if (!vol || !found) return;
+    const chapters = scope === "chapter"
+      ? [{ title: found.chapter.title, body: text }]
+      : vol.chapters.map((c) => ({ title: c.title, body: chapterBody(c.id, c.initial) })).filter((c) => c.body.trim());
+    const content = fmt === "txt" ? toTxt(BOOK_TITLE, vol.title, chapters) : toMd(BOOK_TITLE, vol.title, chapters);
+    const name = `${BOOK_TITLE}-${scope === "chapter" ? found.chapter.title : vol.title}.${fmt}`.replace(/[\\/:*?"<>|]/g, "_");
+    downloadText(content, name, fmt === "txt" ? "text/plain" : "text/markdown");
+    toast.success(`已导出 ${name}`);
+  };
+
   const words = countWords(text);
   const rules = lockedRules(lore);
   const violations = checkViolations(text, lore);
 
-  return (
-    <div className="flex h-screen flex-col bg-background text-foreground">
-      {/* Top bar */}
-      {!focus && (
-        <header className="flex h-14 shrink-0 items-center gap-4 border-b border-border bg-panel px-4">
-          <div className="flex items-center gap-2 text-primary">
-            <Wand2 className="h-5 w-5" />
-            <span className="text-sm font-semibold tracking-wide">NovelCraft AI</span>
-          </div>
-          <div className="h-5 w-px bg-border" />
-          <h1 className="font-serif text-lg font-bold">《{BOOK_TITLE}》</h1>
-          <span className="rounded border border-border px-2 py-0.5 text-xs text-muted-foreground">{found?.volume.title}</span>
-          <select
-            aria-label="章节切换"
-            value={chapterId}
-            onChange={(e) => switchChapter(e.target.value)}
-            className="rounded-md border border-input bg-secondary px-2 py-1 text-sm outline-hidden focus:ring-2 focus:ring-ring"
-          >
-            {VOLUMES.map((v) => (
-              <optgroup key={v.id} label={v.title}>
-                {v.chapters.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-              </optgroup>
-            ))}
-          </select>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            文风
-            <select
-              aria-label="文风切换"
-              value={style}
-              onChange={(e) => { const v = e.target.value as StyleId; setStyle(v); localStorage.setItem("novelcraft:style", v); toast.success(`已切换为【${STYLES[v].label}】，后续推演将遵循该文风`); }}
-              className="rounded-md border border-input bg-secondary px-2 py-1 text-sm text-foreground outline-hidden focus:ring-2 focus:ring-ring"
-            >
-              {(Object.keys(STYLES) as StyleId[]).map((k) => <option key={k} value={k}>【{STYLES[k].label}】</option>)}
-            </select>
-          </label>
-          <div className="ml-auto flex items-center gap-4 text-sm text-muted-foreground">
-            <span className="flex items-center gap-1.5"><FileText className="h-4 w-4" /><b data-testid="word-count" className="text-foreground tabular-nums">{words.toLocaleString()}</b> 字</span>
-            <span className="flex items-center gap-1.5"><Clock className="h-4 w-4" />约 {readMinutes(words)} 分钟</span>
-            {savedAt && <span className="flex items-center gap-1 text-xs"><Check className="h-3.5 w-3.5 text-primary" />已本地保存</span>}
-          </div>
-        </header>
-      )}
-      {!focus && <PacingWave text={text} />}
-
-      <div className="flex min-h-0 flex-1">
-        {/* Outline */}
-        {!focus && (
-          <aside className="w-72 shrink-0 overflow-y-auto border-r border-border bg-panel p-3">
+  const styleSelect = (
+    <select
+      aria-label="文风切换"
+      value={style}
+      onChange={(e) => { const v = e.target.value as StyleId; setStyle(v); localStorage.setItem("novelcraft:style", v); toast.success(`已切换为【${STYLES[v].label}】，后续推演将遵循该文风`); }}
+      className="rounded-md border border-input bg-secondary px-2 py-1 text-sm text-foreground outline-hidden focus:ring-2 focus:ring-ring"
+    >
+      {(Object.keys(STYLES) as StyleId[]).map((k) => <option key={k} value={k}>【{STYLES[k].label}】</option>)}
+    </select>
+  );
+  const leftPanel = (
+    <>
             <div role="tablist" className="mb-3 grid grid-cols-3 gap-1 rounded-md bg-secondary p-1 text-xs">
               <button role="tab" aria-selected={leftTab === "toc"} onClick={() => setLeftTab("toc")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "toc" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><BookOpen className="h-3.5 w-3.5" />目录大纲</button>
               <button role="tab" aria-selected={leftTab === "lore"} onClick={() => setLeftTab("lore")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "lore" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><Library className="h-3.5 w-3.5" />设定集</button>
@@ -437,59 +494,14 @@ export function Workbench() {
                 )}
               </div>
             ))}
-          </aside>
-        )}
-
-        {/* Editor */}
-        <main className="relative flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center justify-end gap-1 px-6 pt-3">
-            <button aria-label="减小字号" onClick={() => setFontSize((s) => Math.max(14, s - 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Minus className="h-4 w-4" /></button>
-            <span className="w-12 text-center text-xs tabular-nums text-muted-foreground">{fontSize}px</span>
-            <button aria-label="增大字号" onClick={() => setFontSize((s) => Math.min(28, s + 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Plus className="h-4 w-4" /></button>
-            <button onClick={toggleFocus} className="ml-2 flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs hover:border-primary hover:text-primary">
-              {focus ? <><Minimize2 className="h-3.5 w-3.5" />退出专注</> : <><Maximize2 className="h-3.5 w-3.5" />专注模式</>}
-            </button>
-          </div>
-          <div className="min-h-0 flex-1">
-            <LinkedEditor ref={areaRef} scrollRef={scrollRef} text={text} onChange={setText} lore={lore} fontSize={fontSize} readOnly={!!busy} busy={busy} onRefine={(k, a, b) => void runRefine(k, a, b)} onTab={adoptCurrent} onSlash={(v) => void run("director", v)} />
-          </div>
-
-          {/* Director bar */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-5 flex justify-center px-6">
-            <form
-              onSubmit={(e) => { e.preventDefault(); void run("director"); }}
-              className="pointer-events-auto flex w-full max-w-3xl items-center gap-2 rounded-xl border border-border bg-panel/95 p-2 shadow-glow backdrop-blur-md"
-            >
-              <Wand2 className="ml-2 h-4 w-4 shrink-0 text-primary" />
-              <input
-                aria-label="导演指令"
-                value={instruction}
-                onChange={(e) => setInstruction(e.target.value)}
-                placeholder="输入导演指令，如：让反派长老突然闯入"
-                className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm outline-hidden placeholder:text-muted-foreground"
-              />
-              {busy ? (
-                <button type="button" onClick={stop} className="flex items-center gap-1.5 rounded-lg bg-secondary px-4 py-2 text-sm font-medium hover:bg-muted">
-                  <Square className="h-3.5 w-3.5" />停止
-                </button>
-              ) : (
-                <button type="submit" className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50" disabled={!instruction.trim()}>
-                  <Sparkles className="h-4 w-4" />推演
-                </button>
-              )}
-            </form>
-          </div>
-          <div className="pointer-events-none absolute inset-x-0 bottom-0.5 flex justify-center gap-3 text-[10px] text-muted-foreground/60" data-testid="hotkey-hints">
-            <Keyboard className="h-3 w-3" />
-            <span><kbd className="font-sans">/</kbd> 原地导演指令</span>
-            <span><kbd className="font-sans">Tab</kbd> 采纳 AI 建议</span>
-            <span><kbd className="font-sans">Alt+1/2/3</kbd> 选定走向卡片</span>
-          </div>
-        </main>
-
-        {/* AI panel */}
-        {!focus && (
-          <aside className={`${abMode ? "w-[34rem]" : "w-80"} shrink-0 overflow-y-auto border-l border-border bg-panel p-4 transition-[width]`}>
+    </>
+  );
+  const rightPanel = (
+    <>
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground lg:hidden">
+              <span>本章 <b className="text-foreground tabular-nums">{words.toLocaleString()}</b> 字 · 约 {readMinutes(words)} 分钟</span>
+              <label className="flex items-center gap-1">文风 {styleSelect}</label>
+            </div>
             <div data-testid="power-indicator" className={`mb-4 rounded-lg border p-3 ${violations.length ? "border-destructive/50 bg-destructive/10" : "border-ok/40 bg-ok/10"}`}>
               <div className="flex items-center gap-2 text-xs font-medium">
                 <span className={`relative flex h-2.5 w-2.5 shrink-0`}>
@@ -527,7 +539,7 @@ export function Workbench() {
                   >
                     <div className="mb-2 flex items-center justify-between">
                       <span className={`flex items-center gap-1.5 font-serif font-bold ${abMode ? "text-sm" : "text-base"} ${c.tone}`}><Icon className="h-4 w-4" />【{c.title}】</span>
-                      {active ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : <kbd className="rounded border border-border px-1 font-sans text-[10px] text-muted-foreground/70">Alt+{i + 1}</kbd>}
+                      {active ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : <kbd className="hidden rounded border border-border px-1 font-sans text-[10px] text-muted-foreground/70 lg:inline-block">Alt+{i + 1}</kbd>}
                     </div>
                     <p className="text-xs leading-relaxed text-muted-foreground">{c.desc}</p>
                   </button>
@@ -545,9 +557,148 @@ export function Workbench() {
               onDismissHooks={() => setHooks([])}
               onFight={(f) => void runFight(f)}
             />
+    </>
+  );
+
+  return (
+    <div className="flex h-dvh flex-col bg-background text-foreground">
+      {/* Top bar */}
+      {!focus && (
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-panel px-2 sm:gap-3 sm:px-4">
+          <button aria-label="打开目录与设定" onClick={() => setLeftOpen(true)} className="rounded-md p-2 text-muted-foreground hover:bg-secondary hover:text-foreground lg:hidden"><Menu className="h-5 w-5" /></button>
+          <div className="flex shrink-0 items-center gap-2 text-primary">
+            <Wand2 className="h-5 w-5" />
+            <span className="hidden text-sm font-semibold tracking-wide xl:inline">NovelCraft AI</span>
+          </div>
+          <h1 className="min-w-0 truncate font-serif text-base font-bold sm:text-lg">《{BOOK_TITLE}》</h1>
+          <span className="hidden shrink-0 rounded border border-border px-2 py-0.5 text-xs text-muted-foreground 2xl:inline">{found?.volume.title}</span>
+          <select
+            aria-label="章节切换"
+            value={chapterId}
+            onChange={(e) => switchChapter(e.target.value)}
+            className="hidden max-w-48 rounded-md border border-input bg-secondary px-2 py-1 text-sm outline-hidden focus:ring-2 focus:ring-ring md:block"
+          >
+            {VOLUMES.map((v) => (
+              <optgroup key={v.id} label={v.title}>
+                {v.chapters.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+              </optgroup>
+            ))}
+          </select>
+          <label className="hidden items-center gap-1.5 text-xs text-muted-foreground lg:flex">
+            文风
+            {styleSelect}
+          </label>
+          <div className="hidden items-center gap-3 text-sm text-muted-foreground 2xl:flex">
+            <span className="flex items-center gap-1.5"><FileText className="h-4 w-4" /><b data-testid="word-count" className="text-foreground tabular-nums">{words.toLocaleString()}</b> 字</span>
+            <span className="flex items-center gap-1.5"><Clock className="h-4 w-4" />约 {readMinutes(words)} 分钟</span>
+            {savedAt && <span className="flex items-center gap-1 text-xs"><Check className="h-3.5 w-3.5 text-primary" />已本地保存</span>}
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <button onClick={runCompliance} aria-label="合规自测" className="flex items-center gap-1 rounded-md border border-warn/40 p-1.5 text-xs text-warn hover:bg-warn/10 md:px-2.5"><ShieldAlert className="h-4 w-4" /><span className="hidden md:inline">合规自测</span></button>
+            <DropdownMenu>
+              <DropdownMenuTrigger aria-label="导出" className="flex items-center gap-1 rounded-md border border-border p-1.5 text-xs text-muted-foreground hover:text-foreground md:px-2.5"><Download className="h-4 w-4" /><span className="hidden md:inline">导出</span></DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuLabel className="text-xs">当前章节</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => doExport("chapter", "txt")}>导出本章 .TXT</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => doExport("chapter", "md")}>导出本章 .MD</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-xs">{found?.volume.title}</DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => doExport("volume", "txt")}>导出全卷 .TXT</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => doExport("volume", "md")}>导出全卷 .MD</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <button aria-label="系统设置" onClick={() => setSettingsOpen(true)} className={`relative rounded-md border border-border p-1.5 hover:text-foreground ${useByok ? "text-primary" : "text-muted-foreground"}`}><Settings className="h-4 w-4" /></button>
+            <button
+              data-testid="quota-capsule"
+              onClick={() => setPricingOpen(true)}
+              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs tabular-nums ${quota <= 0 && !useByok ? "border-destructive/60 text-destructive" : "border-primary/50 text-primary"} hover:bg-primary/10`}
+            >
+              <Gem className="h-3.5 w-3.5" />{useByok ? "自有 Key" : <>剩余 {formatQuota(quota)} 字</>}
+            </button>
+            <button onClick={() => setPricingOpen(true)} className="hidden items-center gap-1 rounded-full bg-warn px-3 py-1 text-xs font-bold text-primary-foreground hover:opacity-90 sm:flex"><Crown className="h-3.5 w-3.5" />升级 VIP</button>
+            <button aria-label="打开 AI 智囊" onClick={() => setRightOpen(true)} className="rounded-md bg-primary/15 p-1.5 text-primary xl:hidden"><PanelRight className="h-4 w-4" /></button>
+          </div>
+        </header>
+      )}
+      {!focus && <PacingWave text={text} />}
+
+      <div className="flex min-h-0 flex-1">
+        {/* Outline */}
+        {!focus && (
+          <aside className="hidden w-72 shrink-0 overflow-y-auto border-r border-border bg-panel p-3 lg:block">
+{leftPanel}
+          </aside>
+        )}
+
+        {/* Editor */}
+        <main className="relative flex min-w-0 flex-1 flex-col">
+          <div className="flex items-center justify-end gap-1 px-3 pt-2 sm:px-6 sm:pt-3">
+            <button aria-label="减小字号" onClick={() => setFontSize((s) => Math.max(14, s - 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Minus className="h-4 w-4" /></button>
+            <span className="w-12 text-center text-xs tabular-nums text-muted-foreground">{fontSize}px</span>
+            <button aria-label="增大字号" onClick={() => setFontSize((s) => Math.min(28, s + 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Plus className="h-4 w-4" /></button>
+            <button onClick={toggleFocus} className="ml-2 flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs hover:border-primary hover:text-primary">
+              {focus ? <><Minimize2 className="h-3.5 w-3.5" />退出专注</> : <><Maximize2 className="h-3.5 w-3.5" />专注模式</>}
+            </button>
+          </div>
+          <div className="min-h-0 flex-1">
+            <LinkedEditor ref={areaRef} scrollRef={scrollRef} text={text} onChange={setText} lore={lore} fontSize={fontSize} readOnly={!!busy} busy={busy} onRefine={(k, a, b) => void runRefine(k, a, b)} onTab={adoptCurrent} onSlash={(v) => void run("director", v)} hits={hits} />
+          </div>
+          {hits && <CompliancePanel hits={hits} text={text} onReplace={(h) => replaceHits([h])} onReplaceAll={() => replaceHits(hits)} onClose={() => setHits(null)} onJump={jumpTo} />}
+
+          {/* Director bar */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-2 sm:bottom-5 sm:px-6">
+            <form
+              onSubmit={(e) => { e.preventDefault(); void run("director"); }}
+              className="pointer-events-auto flex w-full max-w-3xl items-center gap-2 rounded-xl border border-border bg-panel/95 p-2 shadow-glow backdrop-blur-md"
+            >
+              <Wand2 className="ml-2 h-4 w-4 shrink-0 text-primary" />
+              <input
+                aria-label="导演指令"
+                value={instruction}
+                onChange={(e) => setInstruction(e.target.value)}
+                placeholder="输入导演指令，如：让反派长老突然闯入"
+                className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm outline-hidden placeholder:text-muted-foreground"
+              />
+              {busy ? (
+                <button type="button" onClick={stop} className="flex items-center gap-1.5 rounded-lg bg-secondary px-4 py-2 text-sm font-medium hover:bg-muted">
+                  <Square className="h-3.5 w-3.5" />停止
+                </button>
+              ) : (
+                <button type="submit" className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50" disabled={!instruction.trim()}>
+                  <Sparkles className="h-4 w-4" />推演
+                </button>
+              )}
+            </form>
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0.5 hidden justify-center gap-3 lg:flex text-[10px] text-muted-foreground/60" data-testid="hotkey-hints">
+            <Keyboard className="h-3 w-3" />
+            <span><kbd className="font-sans">/</kbd> 原地导演指令</span>
+            <span><kbd className="font-sans">Tab</kbd> 采纳 AI 建议</span>
+            <span><kbd className="font-sans">Alt+1/2/3</kbd> 选定走向卡片</span>
+          </div>
+        </main>
+
+        {/* AI panel */}
+        {!focus && (
+          <aside className={`${abMode ? "w-[34rem]" : "w-80"} hidden shrink-0 overflow-y-auto border-l border-border bg-panel p-4 transition-[width] xl:block`}>
+{rightPanel}
           </aside>
         )}
       </div>
+      <Sheet open={leftOpen} onOpenChange={setLeftOpen}>
+        <SheetContent side="left" className="w-[88vw] max-w-sm overflow-y-auto border-border bg-panel p-3 pt-10">
+          <SheetHeader className="sr-only"><SheetTitle>目录与设定</SheetTitle></SheetHeader>
+          {leftPanel}
+        </SheetContent>
+      </Sheet>
+      <Sheet open={rightOpen} onOpenChange={setRightOpen}>
+        <SheetContent side="right" className={`w-[92vw] overflow-y-auto border-border bg-panel p-4 pt-10 ${abMode ? "max-w-xl" : "max-w-sm"}`}>
+          <SheetHeader className="sr-only"><SheetTitle>AI 智囊</SheetTitle></SheetHeader>
+          {rightPanel}
+        </SheetContent>
+      </Sheet>
+      <PricingDialog open={pricingOpen} onOpenChange={setPricingOpen} quota={quota} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} value={byok} onSave={(b) => { setByok(b); localStorage.setItem("novelcraft:byok", JSON.stringify(b)); }} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { ANTI_AI, REFINE, STYLES } from "@/lib/craft-prompts";
+import { BYOK_PRESETS } from "@/lib/quota";
 
 const Body = z.object({
   context: z.string().max(20000),
@@ -11,6 +12,11 @@ const Body = z.object({
   lore: z.string().max(4000).default(""),
   style: z.enum(["fanqie", "qidian"]).default("qidian"),
   fight: z.object({ a: z.string().max(60), b: z.string().max(60), skill: z.string().max(100) }).optional(),
+  byok: z.object({
+    provider: z.enum(["deepseek-v3", "deepseek-r1", "glm"]),
+    apiKey: z.string().min(8).max(300),
+    baseUrl: z.string().url().max(300).refine((u) => u.startsWith("https://"), "需要 https 地址"),
+  }).optional(),
   variant: z.enum(["A", "B"]).optional(),
   fuse: z.object({ a: z.string().min(1).max(4000), b: z.string().min(1).max(4000) }).optional(),
   refine: z.object({ kind: z.enum(["env", "dialog", "action"]), text: z.string().min(1).max(3000) }).optional(),
@@ -49,10 +55,56 @@ export const Route = createFileRoute("/api/continue")({
           input = `${base}前文（节选）：\n${d.context.slice(-3000)}\n\n剧情走向：${direction}${variant}\n\n请直接续写：`;
         }
         const encoder = new TextEncoder();
+        const system = `你是一位顶尖的中文网络玄幻小说作者。${STYLES[d.style].prompt}${ANTI_AI}${task}只输出正文，不要标题与解释，段落之间用空行分隔。`;
+        if (d.byok) {
+          const preset = BYOK_PRESETS[d.byok.provider];
+          const upstream = await fetch(`${d.byok.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${d.byok.apiKey}` },
+            body: JSON.stringify({ model: preset.model, stream: true, messages: [{ role: "system", content: system }, { role: "user", content: input }] }),
+          }).catch(() => null);
+          if (!upstream || !upstream.ok || !upstream.body) {
+            const code = upstream?.status ?? 0;
+            const msg = code === 401 || code === 403 ? "自定义模型 API Key 无效或无权限" : code === 402 ? "自定义模型账户余额不足" : "自定义模型接口连接失败，请检查地址与 Key";
+            return new Response(msg, { status: 502 });
+          }
+          const reader = upstream.body.getReader();
+          const dec = new TextDecoder();
+          const body = new ReadableStream<Uint8Array>({
+            async start(controller) {
+              let buf = "";
+              try {
+                for (;;) {
+                  const { value, done } = await reader.read();
+                  if (done) break;
+                  buf += dec.decode(value, { stream: true });
+                  const lines = buf.split("\n");
+                  buf = lines.pop() ?? "";
+                  for (const line of lines) {
+                    const t = line.trim();
+                    if (!t.startsWith("data:")) continue;
+                    const payload = t.slice(5).trim();
+                    if (payload === "[DONE]") continue;
+                    try {
+                      const j = JSON.parse(payload) as { choices?: { delta?: { content?: string | null } }[] };
+                      const c = j.choices?.[0]?.delta?.content;
+                      if (c) controller.enqueue(encoder.encode(c));
+                    } catch { /* partial line */ }
+                  }
+                }
+              } catch (err) {
+                console.error("byok stream error", err);
+                controller.enqueue(encoder.encode("\n[生成中断，请重试]"));
+              }
+              controller.close();
+            },
+          });
+          return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+        }
         try {
           const stream = await streamResponse({
             model: "openai/gpt-6-astra",
-            instructions: `你是一位顶尖的中文网络玄幻小说作者。${STYLES[d.style].prompt}${ANTI_AI}${task}只输出正文，不要标题与解释，段落之间用空行分隔。`,
+            instructions: system,
             input,
           });
           const body = new ReadableStream<Uint8Array>({

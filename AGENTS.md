@@ -36,3 +36,6 @@ use the editor.
 - All streamed AI writing (continue/fight/refine) goes through /api/continue with a `task` field; cliffhanger options use /api/hooks (non-streaming JSON schema). Style + anti-AI prompts live in src/lib/craft-prompts.ts. Why: one prompt pipeline keeps lore rules and style applied everywhere.
 - Pacing wave is computed locally (src/lib/pacing.ts, lexicon-based tension, phases by share of a 3000-word chapter). Why: instant, free, updates on every keystroke.
 - Relations persist in localStorage (novelcraft:relations); /api/relations does AI extraction on demand. A/B branches stream in parallel with `variant`; fusion uses task "fuse".
+- Quota (novelcraft:quota) is deducted client-side by generated 字 count; BYOK (novelcraft:byok) requests send the user's key per request to /api/continue, which proxies OpenAI-compatible SSE. Why: phase 5 is local-first with no accounts; real billing needs accounts + payments.
+- Purchase buttons are display-only until the user enables real payments.
+- Responsive: left panel is a Sheet below lg, right AI panel a Sheet below xl; panel JSX lives in leftPanel/rightPanel variables shared by aside and Sheet. Why: no horizontal scrolling on phones/tablets.

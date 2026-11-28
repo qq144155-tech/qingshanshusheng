@@ -1,7 +1,8 @@
 import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Clapperboard, Lock, Mountain, MessageSquareQuote, Hand, Loader2 } from "lucide-react";
 import { REFINE, type RefineId } from "@/lib/craft-prompts";
-import { CATEGORIES, linkSegments, type LoreEntry } from "@/lib/lore-data";
+import { CATEGORIES, linkSegments, type LoreEntry, type Segment } from "@/lib/lore-data";
+import type { Hit } from "@/lib/compliance";
 
 type Props = {
   text: string;
@@ -15,6 +16,8 @@ type Props = {
   /** Returns true when an AI suggestion was adopted. */
   onTab: () => boolean;
   onSlash: (instruction: string) => void;
+  /** When set, sensitive-word highlights replace keyword links. */
+  hits: Hit[] | null;
 };
 
 const REFINE_ICONS = { env: Mountain, dialog: MessageSquareQuote, action: Hand } as const;
@@ -22,7 +25,7 @@ const REFINE_ICONS = { env: Mountain, dialog: MessageSquareQuote, action: Hand }
 const TYPO = "mx-auto block w-full max-w-3xl whitespace-pre-wrap break-words pb-40 pt-4 font-serif leading-[2] tracking-wide";
 
 export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function LinkedEditor(
-  { text, onChange, lore, fontSize, readOnly, scrollRef, busy, onRefine, onTab, onSlash }, ref,
+  { text, onChange, lore, fontSize, readOnly, scrollRef, busy, onRefine, onTab, onSlash, hits }, ref,
 ) {
   const inner = useRef<HTMLTextAreaElement | null>(null);
   const [hover, setHover] = useState<{ entry: LoreEntry; x: number; y: number; below: boolean } | null>(null);
@@ -43,7 +46,20 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
 
   const closeSlash = () => { setSlash(null); requestAnimationFrame(() => inner.current?.focus()); };
 
+  const [hitTip, setHitTip] = useState<{ hit: Hit; x: number; y: number } | null>(null);
   const segs = useMemo(() => linkSegments(text, lore), [text, lore]);
+  const hitSegs = useMemo(() => {
+    if (!hits) return null;
+    const out: (Segment & { hit?: Hit })[] = [];
+    let last = 0;
+    for (const h of hits) {
+      if (h.start > last) out.push({ text: text.slice(last, h.start), offset: last });
+      out.push({ text: text.slice(h.start, h.end), offset: h.start, hit: h });
+      last = h.end;
+    }
+    if (last < text.length) out.push({ text: text.slice(last), offset: last });
+    return out;
+  }, [hits, text]);
 
   useLayoutEffect(() => {
     const el = inner.current;
@@ -59,7 +75,7 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
   };
 
   return (
-    <div ref={scrollRef} className="editor-scroll h-full overflow-y-auto px-6" onScroll={() => { setHover(null); setSel(null); }}>
+    <div ref={scrollRef} className="editor-scroll h-full overflow-y-auto px-4 sm:px-6" onScroll={() => { setHover(null); setSel(null); setHitTip(null); }}>
       <div
         className="relative"
         onMouseUp={(e) => {
@@ -78,6 +94,12 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
           aria-label="正文"
           value={text}
           onChange={(e) => { onChange(e.target.value); setSel(null); }}
+          onSelect={(e) => {
+            if (!window.matchMedia("(pointer: coarse)").matches) return;
+            const el = e.currentTarget;
+            const { selectionStart: a, selectionEnd: b } = el;
+            if (b - a >= 2 && el.value.slice(a, b).trim()) setSel({ start: a, end: b, x: window.innerWidth / 2, y: window.innerHeight - 96 });
+          }}
           onKeyDown={(e) => {
             setSel(null);
             if (e.nativeEvent.isComposing || readOnly) return;
@@ -102,7 +124,17 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
         />
         <div ref={measure} aria-hidden className={`${TYPO} pointer-events-none invisible absolute inset-x-0 top-0`} style={{ fontSize }} />
         <div aria-hidden className={`${TYPO} pointer-events-none absolute inset-x-0 top-0 text-transparent`} style={{ fontSize }}>
-          {segs.map((s) =>
+          {hitSegs ? hitSegs.map((s) =>
+            s.hit ? (
+              <mark
+                key={s.offset}
+                data-testid="compliance-hit"
+                className="pointer-events-auto cursor-help rounded-sm bg-warn/45 text-transparent"
+                onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHitTip({ hit: s.hit!, x: r.left + r.width / 2, y: r.top - 8 }); }}
+                onMouseLeave={() => setHitTip(null)}
+              >{s.text}</mark>
+            ) : <span key={s.offset}>{s.text}</span>,
+          ) : segs.map((s) =>
             s.entry ? (
               <span
                 key={s.offset}
@@ -133,6 +165,11 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
         </div>
       </div>
       {hover && <LoreCard {...hover} />}
+      {hitTip && (
+        <div role="tooltip" className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-full rounded-md border border-warn/50 bg-popover px-2.5 py-1.5 text-xs shadow-glow" style={{ left: hitTip.x, top: hitTip.y }}>
+          <span className="text-warn">【{hitTip.hit.rule.category}】</span>建议改为：<b className="text-primary">{hitTip.hit.rule.suggestion}</b>
+        </div>
+      )}
       {slash && (
         <form
           role="dialog"
@@ -166,7 +203,7 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
           role="toolbar"
           aria-label="局部精修"
           onMouseDown={(e) => e.preventDefault()}
-          className="fixed z-50 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-lg border border-border bg-popover p-1 shadow-glow"
+          className="fixed z-50 flex max-w-[96vw] -translate-x-1/2 -translate-y-full flex-wrap items-center justify-center gap-0.5 rounded-lg border border-border bg-popover p-1 shadow-glow"
           style={{ left: sel.x, top: sel.y - 12 }}
         >
           {(Object.keys(REFINE) as RefineId[]).map((k) => {
