@@ -14,6 +14,57 @@ export type Database = {
   }
   public: {
     Tables: {
+      ai_usage: {
+        Row: {
+          created_at: string
+          id: string
+          reserved: number
+          settled_at: string | null
+          state: string
+          task: string
+          used: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          reserved?: number
+          settled_at?: string | null
+          state?: string
+          task: string
+          used?: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          reserved?: number
+          settled_at?: string | null
+          state?: string
+          task?: string
+          used?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      author_quotas: {
+        Row: {
+          balance: number
+          plan: string
+          user_id: string
+        }
+        Insert: {
+          balance?: number
+          plan?: string
+          user_id: string
+        }
+        Update: {
+          balance?: number
+          plan?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       novel_workspaces: {
         Row: {
           payload: Json
@@ -61,7 +112,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      initialize_author_quota: { Args: { p_user: string }; Returns: undefined }
+      reserve_ai_quota: {
+        Args: { p_max: number; p_task: string; p_user: string }
+        Returns: {
+          budget: number
+          request_id: string
+        }[]
+      }
+      settle_ai_quota: {
+        Args: { p_request: string; p_used: number }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never

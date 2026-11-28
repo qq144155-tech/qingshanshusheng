@@ -15,6 +15,13 @@
       "when": 1795861529713,
       "tag": "0001_create_novel_workspaces",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795864012355,
+      "tag": "0002_create_author_quota_ledger",
+      "breakpoints": true
     }
   ]
 }

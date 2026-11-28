@@ -4,7 +4,7 @@ import {
   Shield, Sparkles, Library, AlertTriangle, Menu, PanelRight, ShieldAlert, Download, Settings, Crown, Gem, Users, Columns2, Keyboard, ShieldCheck, Wand2, Zap, Loader2, Square, Check, MoreHorizontal, } from "lucide-react";
 import { toast } from "sonner";
 import {
-  BOOK_TITLE, countWords, readMinutes,
+  countWords, readMinutes,
 } from "@/lib/novel-data";
 import { EXAMPLE_LORE, checkViolations, lockedRules, type LoreEntry } from "@/lib/lore-data";
 import { LorePanel } from "./LorePanel";
@@ -17,18 +17,22 @@ import { AccountMenu } from "./AccountMenu";
 import { CompliancePanel } from "./CompliancePanel";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { FREE_QUOTA, deduct, formatQuota, type Byok } from "@/lib/quota";
+import { formatQuota, type Byok } from "@/lib/quota";
 import { applyReplacements, scanCompliance, type Hit } from "@/lib/compliance";
 import { downloadText, toMd, toTxt } from "@/lib/export";
 import { RelationsPanel } from "./RelationsPanel";
 import { ABPanel, type AB } from "./ABPanel";
-import { DEFAULT_RELATIONS, clampAffinity, type Relations, type Status, STATUSES } from "@/lib/relations";
+import { clampAffinity, type Relations, type Status, STATUSES } from "@/lib/relations";
 import { STYLES, type RefineId, type StyleId } from "@/lib/craft-prompts";
 import { useWorkspace } from "@/hooks/use-workspace";
 import { activeVolumes, editChapter, formatNovel, memoryContext } from "@/lib/workspace";
 import { OutlinePanel } from "./OutlinePanel";
 import { StudioDialog } from "./StudioDialog";
 import { STUDIO_LABELS, type StudioTaskId } from "@/lib/studio";
+import { useQuota } from '@/hooks/use-quota';
+import { aiHeaders, quotaChanged } from '@/lib/ai-request';
+import { BookshelfDialog } from './BookshelfDialog';
+import { ImportDialog } from './ImportDialog';
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
@@ -45,6 +49,11 @@ export function Workbench() {
   const ws = useWorkspace();
   const { workspace, update, chapterId, setChapterId, text, setText, loaded, lore, setLore, found } = ws;
   const volumes = activeVolumes(workspace);
+  const BOOK_TITLE = ws.book.title;
+  const [shelfOpen,setShelfOpen] = useState(false);
+  const [importOpen,setImportOpen] = useState(false);
+  const quotaState = useQuota(ws.owner);
+  const quota = quotaState.quota;
   const [studioTask, setStudioTask] = useState<StudioTaskId | null>(null);
   const [formatBefore, setFormatBefore] = useState<{ id: string; text: string } | null>(null);
   const [fontSize, setFontSize] = useState(18);
@@ -84,7 +93,6 @@ export function Workbench() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [leftTab, setLeftTab] = useState<"toc" | "lore" | "people">("toc");
   const [abMode, setAbMode] = useState(false);
-  const [quota, setQuota] = useState(FREE_QUOTA);
   const [byok, setByok] = useState<Byok>({ provider: "builtin", apiKey: "", baseUrl: "" });
   const [pricingOpen, setPricingOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -94,42 +102,23 @@ export function Workbench() {
   const quotaRef = useRef(quota);
   quotaRef.current = quota;
   useEffect(() => {
-    const q = localStorage.getItem("novelcraft:quota");
-    if (q !== null && !Number.isNaN(Number(q))) setQuota(Number(q));
     try {
       const b = localStorage.getItem("novelcraft:byok");
       if (b) setByok(JSON.parse(b) as Byok);
     } catch { /* ignore */ }
   }, []);
   const useByok = byok.provider !== "builtin" && !!byok.apiKey;
-  const spend = (generated: string) => {
-    if (useByok) return;
-    const used = countWords(generated);
-    setQuota((q) => { const n = deduct(q, used); localStorage.setItem("novelcraft:quota", String(n)); return n; });
-  };
-  const spendBuiltin = (generated: string) => {
-    const used = countWords(generated);
-    setQuota((q) => { const n = deduct(q, used); localStorage.setItem("novelcraft:quota", String(n)); return n; });
-  };
+  const spend = (_generated: string) => quotaChanged();
+  const spendBuiltin = (_generated: string) => quotaChanged();
   const ensureQuota = () => {
-    if (useByok || quotaRef.current > 0) return true;
-    setPricingOpen(true);
-    toast.error("AI 字数额度已用完，请升级或购买加油包");
-    return false;
+    if (!ws.owner) { toast.error("请先登录领取 AI 试用额度"); setPricingOpen(true); return false; }
+    if (!quotaState.ready) { toast.error(quotaState.error || "正在读取云端额度，请稍后再试"); void quotaState.refresh(); return false; }
+    if (quotaRef.current > 0) return true;
+    setPricingOpen(true); toast.error("AI 额度已用完或正在生成中占用；购买通道尚未开通"); return false;
   };
   const [ab, setAb] = useState<AB>({ a: "", b: "", fused: "" });
-  const [rel, setRel] = useState<Relations>(DEFAULT_RELATIONS);
-  const [relLoaded, setRelLoaded] = useState(false);
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem("novelcraft:relations");
-      if (raw) setRel(JSON.parse(raw) as Relations);
-    } catch { /* keep default */ }
-    setRelLoaded(true);
-  }, []);
-  useEffect(() => {
-    if (relLoaded) localStorage.setItem("novelcraft:relations", JSON.stringify(rel));
-  }, [rel, relLoaded]);
+  const rel = workspace.relations;
+  const setRel = (action: React.SetStateAction<Relations>) => update(w => ({ ...w, relations: typeof action === 'function' ? action(w.relations) : action }));
   const loadExample = () => {
     const userAdded = lore.filter((l) => !EXAMPLE_LORE.some((x) => x.id === l.id));
     setLore([...EXAMPLE_LORE, ...userAdded]);
@@ -139,8 +128,10 @@ export function Workbench() {
   useEffect(() => {
     abortRef.current?.abort();
     setStudioTask(null); setHooks([]); setAb({ a: "", b: "", fused: "" });
+    setImportOpen(false);
     setHits(null); setFormatBefore(null); setBusy(null);
-  }, [ws.owner]);
+  }, [ws.owner, ws.book.id]);
+  useEffect(() => { setShelfOpen(false); }, [ws.owner]);
 
   useEffect(() => {
     const fs = Number(localStorage.getItem("novelcraft:fontSize"));
@@ -214,11 +205,17 @@ export function Workbench() {
   const fetchStream = async (extra: object, onChunk: (s: string) => void, signal: AbortSignal) => {
     const res = await fetch("/api/continue", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: await aiHeaders(),
       body: JSON.stringify({ ...ctxPayload(), ...extra }),
       signal,
     });
-    if (!res.ok || !res.body) throw new Error((await res.text()) || "生成失败");
+    if (!res.ok || !res.body) {
+      const raw = await res.text();
+      let message = raw;
+      try { message = (JSON.parse(raw) as { error?: string }).error ?? raw; } catch { /* plain-text error */ }
+      if (res.status === 401 || res.status === 402) setPricingOpen(true);
+      throw new Error(message || "生成失败");
+    }
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let all = "";
@@ -305,7 +302,7 @@ export function Workbench() {
       const characters = lore.filter((l) => l.category === "character").map((l) => l.name);
       const res = await fetch("/api/relations", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await aiHeaders(),
         body: JSON.stringify({ context: areaRef.current?.value ?? text, characters, current: rel.links.map((l) => `${l.from}->${l.to}:${l.affinity}`).join("；") }),
       });
       const data = (await res.json()) as { statuses?: { name: string; status: string }[]; links?: { from: string; to: string; affinity: number; note: string }[]; error?: string };
@@ -326,7 +323,7 @@ export function Workbench() {
       });
       toast.success("已根据本章更新人物关系");
     } catch (e) { reportError(e); }
-    setBusy(null);
+    quotaChanged(); setBusy(null);
   };
 
   const appendRender = (base: string) => (acc: string) => () =>
@@ -389,7 +386,7 @@ export function Workbench() {
     setBusy("hooks");
     setHooks([]);
     try {
-      const res = await fetch("/api/hooks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ctxPayload()) });
+      const res = await fetch("/api/hooks", { method: "POST", headers: await aiHeaders(), body: JSON.stringify(ctxPayload()) });
       const data = (await res.json()) as { hooks?: Hook[]; error?: string };
       if (!res.ok || !data.hooks) throw new Error(data.error ?? "生成失败");
       setHooks(data.hooks);
@@ -397,7 +394,7 @@ export function Workbench() {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "生成失败");
     }
-    setBusy(null);
+    quotaChanged(); setBusy(null);
   };
 
   const adoptHook = async (h: Hook) => {
@@ -469,6 +466,7 @@ export function Workbench() {
   );
   const leftPanel = (
     <>
+            <div className="mb-3 flex gap-2"><Button size="sm" variant="outline" className="min-w-0 flex-1" disabled={!!busy || !loaded} onClick={() => { setLeftOpen(false); setShelfOpen(true); }}><Library />我的书架</Button><Button size="sm" variant="outline" className="min-w-0 flex-1" disabled={!!busy || !loaded} onClick={() => { setLeftOpen(false); setImportOpen(true); }}><Download />导入文档</Button></div>
             <div role="tablist" className="mb-3 grid grid-cols-3 gap-1 rounded-md bg-secondary p-1 text-xs">
               <button role="tab" aria-selected={leftTab === "toc"} onClick={() => setLeftTab("toc")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "toc" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><BookOpen className="h-3.5 w-3.5" />目录大纲</button>
               <button role="tab" aria-selected={leftTab === "lore"} onClick={() => setLeftTab("lore")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "lore" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><Library className="h-3.5 w-3.5" />设定集</button>
@@ -555,6 +553,7 @@ export function Workbench() {
             <Wand2 className="h-5 w-5" />
             <span className="hidden text-sm font-semibold tracking-wide xl:inline">NovelCraft AI</span>
           </div>
+          <Button variant="ghost" size="icon" className="hidden shrink-0 sm:inline-flex" aria-label="我的书架" title="我的书架 / 切换作品" disabled={!!busy || !loaded} onClick={() => setShelfOpen(true)}><Library /></Button>
           <h1 className="min-w-0 truncate font-serif text-base font-bold sm:text-lg">《{BOOK_TITLE}》</h1>
           <span className="hidden shrink-0 rounded border border-border px-2 py-0.5 text-xs text-muted-foreground 2xl:inline">{found?.volume.title}</span>
           <select
@@ -596,6 +595,8 @@ export function Workbench() {
             <DropdownMenu>
               <DropdownMenuTrigger aria-label="更多操作" className="rounded-md border border-border p-1.5 text-muted-foreground hover:text-foreground sm:hidden"><MoreHorizontal className="h-4 w-4" /></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem disabled={!!busy || !loaded} onSelect={() => setShelfOpen(true)}><Library />我的书架</DropdownMenuItem>
+                <DropdownMenuItem disabled={!!busy || !loaded} onSelect={() => setImportOpen(true)}><Download />导入文档</DropdownMenuItem>
                 <DropdownMenuItem onSelect={runCompliance}><ShieldAlert className="h-4 w-4 text-warn" />合规自测</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setSettingsOpen(true)}><Settings className="h-4 w-4" />系统设置</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setPricingOpen(true)}><Crown className="h-4 w-4 text-warn" />升级 VIP</DropdownMenuItem>
@@ -616,7 +617,7 @@ export function Workbench() {
               onClick={() => setPricingOpen(true)}
               className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs tabular-nums ${quota <= 0 && !useByok ? "border-destructive/60 text-destructive" : "border-primary/50 text-primary"} hover:bg-primary/10`}
             >
-              <Gem className="h-3.5 w-3.5" />{useByok ? "自有 Key" : <><span className="hidden sm:inline">剩余 </span>{formatQuota(quota)}<span className="hidden sm:inline"> 字</span></>}
+              <Gem className="h-3.5 w-3.5" />{!ws.owner ? "登录试用" : !quotaState.ready ? "核对额度" : <><span className="hidden sm:inline">剩余 </span>{formatQuota(quota)}<span className="hidden sm:inline"> 字</span></>}
             </button>
             <button onClick={() => setPricingOpen(true)} className="hidden items-center gap-1 rounded-full bg-warn px-3 py-1 text-xs font-bold text-primary-foreground hover:opacity-90 sm:flex"><Crown className="h-3.5 w-3.5" />升级 VIP</button>
             <AccountMenu />
@@ -714,9 +715,11 @@ export function Workbench() {
           {rightPanel}
         </SheetContent>
       </Sheet>
-      <StudioDialog task={studioTask} onClose={() => setStudioTask(null)} workspace={workspace} update={update} style={style} canGenerate={() => { if (quotaRef.current > 0) return true; toast.error("内置 AI 额度已用完"); setPricingOpen(true); return false; }} onSpend={spendBuiltin} onBusy={b => setBusy(b ? "studio" : null)} onJump={evidence => { const i = text.indexOf(evidence); if (i < 0) { toast.warning("原文已变化，请重新审查"); return; } requestAnimationFrame(() => { areaRef.current?.focus(); areaRef.current?.setSelectionRange(i, i + evidence.length); }); }} />
-      <Dialog open={!!ws.conflict}><DialogContent className="w-[calc(100%-1.5rem)] rounded-lg [&>button:last-child]:hidden"><DialogTitle>发现另一台设备的新版本</DialogTitle><DialogDescription>不会自动覆盖；选择后会保留两版的本机备份，合并会把本机稿件作为新分卷导入。</DialogDescription><Button variant="outline" onClick={() => downloadText(JSON.stringify(workspace, null, 2), "NovelCraft-本机稿件备份.json", "application/json")}><Download />先下载本机备份</Button><div className="flex flex-wrap gap-2"><Button onClick={() => ws.resolveConflict("merge")}>保留两版并合并</Button><Button variant="outline" onClick={() => ws.resolveConflict("cloud")}>采用云端版本</Button><Button variant="outline" onClick={() => ws.resolveConflict("local")}>采用本机版本</Button></div></DialogContent></Dialog>
-      <PricingDialog open={pricingOpen} onOpenChange={setPricingOpen} quota={quota} />
+      <BookshelfDialog open={shelfOpen} onClose={() => setShelfOpen(false)} shelf={ws.shelf} update={ws.updateShelf} disabled={!!busy || !loaded} />
+      <ImportDialog key={`${ws.owner}:${ws.book.id}:${importOpen}`} open={importOpen} onClose={() => setImportOpen(false)} workspace={workspace} update={update} />
+      <StudioDialog key={`${ws.owner}:${ws.book.id}`} task={studioTask} onClose={() => setStudioTask(null)} workspace={workspace} update={update} style={style} canGenerate={ensureQuota} onSpend={spendBuiltin} onBusy={b => setBusy(b ? "studio" : null)} onJump={evidence => { const i = text.indexOf(evidence); if (i < 0) { toast.warning("原文已变化，请重新审查"); return; } requestAnimationFrame(() => { areaRef.current?.focus(); areaRef.current?.setSelectionRange(i, i + evidence.length); }); }} />
+      <Dialog open={!!ws.conflict}><DialogContent className="w-[calc(100%-1.5rem)] rounded-lg [&>button:last-child]:hidden"><DialogTitle>发现另一台设备的新版本</DialogTitle><DialogDescription>不会自动覆盖；选择后会保留两版的本机备份，合并会将本机作品作为独立副本保留，不覆盖云端原作。</DialogDescription><Button variant="outline" onClick={() => downloadText(JSON.stringify(ws.shelf, null, 2), "NovelCraft-本机稿件备份.json", "application/json")}><Download />先下载本机备份</Button><div className="flex flex-wrap gap-2"><Button onClick={() => ws.resolveConflict("merge")}>保留两版并合并</Button><Button variant="outline" onClick={() => ws.resolveConflict("cloud")}>采用云端版本</Button><Button variant="outline" onClick={() => ws.resolveConflict("local")}>采用本机版本</Button></div></DialogContent></Dialog>
+      <PricingDialog open={pricingOpen} onOpenChange={setPricingOpen} quota={quota} plan={quotaState.plan} history={quotaState.history} signedIn={!!ws.owner} error={quotaState.error} onRefresh={() => void quotaState.refresh()} />
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} value={byok} onSave={(b) => { setByok(b); localStorage.setItem("novelcraft:byok", JSON.stringify(b)); }} />
     </div>
   );

@@ -1,3 +1,4 @@
+import { meteredAI } from '@/lib/ai-access';
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { ANTI_AI, HOOK_TYPES, STYLES } from "@/lib/craft-prompts";
@@ -17,6 +18,7 @@ export const Route = createFileRoute("/api/hooks")({
         const parsed = Body.safeParse(await request.json().catch(() => null));
         if (!parsed.success) return Response.json({ error: "请求无效" }, { status: 400 });
         const d = parsed.data;
+        return meteredAI(request, 'hooks', async (_budget) => {
         const { generateResponse, GatewayError } = await import("@lovable.dev/ai-gateway");
         try {
           const res = await generateResponse({
@@ -60,6 +62,7 @@ export const Route = createFileRoute("/api/hooks")({
           const status = err instanceof GatewayError && err.httpStatus ? err.httpStatus : 500;
           return Response.json({ error: status === 402 ? "AI 额度不足，请充值后再试" : status === 429 ? "请求过于频繁，请稍后再试" : "生成失败，请稍后重试" }, { status });
         }
+        });
       },
     },
   },

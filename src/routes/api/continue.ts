@@ -1,3 +1,4 @@
+import { meteredAI } from '@/lib/ai-access';
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { ANTI_AI, REFINE, STYLES } from "@/lib/craft-prompts";
@@ -36,6 +37,7 @@ export const Route = createFileRoute("/api/continue")({
         const parsed = Body.safeParse(await request.json().catch(() => null));
         if (!parsed.success) return new Response("请求无效", { status: 400 });
         const d = parsed.data;
+        return meteredAI(request, d.task, async (_budget) => {
         const { streamResponse, GatewayError } = await import("@lovable.dev/ai-gateway");
         const base = `${d.memory ? `大纲与伏笔记忆：\n${d.memory}\n\n` : ""}${d.lore ? `世界观设定：\n${d.lore}\n\n` : ""}${d.rules.length ? `【锁定铁律——绝对不可违反，否则战力崩坏】：\n${d.rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n\n` : ""}`;
         let task: string;
@@ -94,35 +96,35 @@ export const Route = createFileRoute("/api/continue")({
                   }
                 }
               } catch (err) {
-                console.error("byok stream error", err);
-                controller.enqueue(encoder.encode("\n[生成中断，请重试]"));
+                console.error("byok stream error");
+                controller.error(err); return;
               }
               controller.close();
             },
+            async cancel() { await reader.cancel(); },
           });
           return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
         }
         try {
+          const ctrl = new AbortController();
           const stream = await streamResponse({
-            model: "openai/gpt-6-astra",
-            instructions: system,
-            input,
-          });
+            model: "openai/gpt-6-astra", instructions: system, input,
+          }, { signal: AbortSignal.any([request.signal, ctrl.signal]) });
+          const iterator = stream[Symbol.asyncIterator]();
           const body = new ReadableStream<Uint8Array>({
-            async start(controller) {
+            async pull(controller) {
               try {
-                for await (const ev of stream) {
-                  const e = ev as { type?: string; delta?: unknown };
-                  if (e.type === "response.output_text.delta" && typeof e.delta === "string") {
-                    controller.enqueue(encoder.encode(e.delta));
+                for (;;) {
+                  const item = await iterator.next();
+                  if (item.done) { controller.close(); return; }
+                  const event = item.value;
+                  if (event.type === "response.output_text.delta") {
+                    controller.enqueue(encoder.encode(event.delta)); return;
                   }
                 }
-              } catch (err) {
-                console.error("stream error", err);
-                controller.enqueue(encoder.encode("\n[生成中断，请重试]"));
-              }
-              controller.close();
+              } catch (err) { controller.error(err); }
             },
+            async cancel() { ctrl.abort(); await iterator.return?.(); },
           });
           return new Response(body, {
             headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
@@ -133,6 +135,7 @@ export const Route = createFileRoute("/api/continue")({
           const msg = status === 402 ? "AI 额度不足，请充值后再试" : status === 429 ? "请求过于频繁，请稍后再试" : "AI 生成失败，请稍后重试";
           return new Response(msg, { status });
         }
+        });
       },
     },
   },

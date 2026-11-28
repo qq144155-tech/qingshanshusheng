@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 
 import { Sparkles, Loader2, Check, Copy, Plus, LocateFixed, Square } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { aiHeaders, quotaChanged } from '@/lib/ai-request';
 import { Button } from '@/components/ui/button';
 import { StudioResult, STUDIO_LABELS, type StudioTaskId, type StudioReport } from '@/lib/studio';
 import { currentChapter, memoryContext, editChapter, nextChapterNumber, type Workspace } from '@/lib/workspace';
@@ -33,13 +34,13 @@ export function StudioDialog({ task, onClose, workspace: w, update, style, canGe
     const controller = new AbortController(); ctrl.current = controller;
     setBusy(true); onBusy(true); setError(''); setReport(null); setSource(structuredClone(w)); setApplied([]);
     try {
-      const res = await fetch('/api/public/studio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ task, idea, context, count, style }), signal: controller.signal });
+      const res = await fetch('/api/public/studio', { method: 'POST', headers: await aiHeaders(), body: JSON.stringify({ task, idea, context, count, style }), signal: controller.signal });
       const data = await res.json();
       if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : '分析失败');
       const parsed = StudioResult.parse(data);
       onSpend(JSON.stringify(parsed)); setReport(parsed);
     } catch (e) { if (!(e instanceof DOMException && e.name === 'AbortError')) setError(e instanceof Error ? e.message : '分析未完成，请重试'); }
-    finally { setBusy(false); onBusy(false); }
+    finally { quotaChanged(); setBusy(false); onBusy(false); }
   };
   const addEntries = (indices: number[]) => {
     if (!report) return;
