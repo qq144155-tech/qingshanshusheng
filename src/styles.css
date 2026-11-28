@@ -64,6 +64,7 @@
   --color-chart-5: var(--chart-5);
   --color-panel: var(--panel);
   --color-warn: var(--warn);
+  --color-ok: var(--ok);
   --color-twist: var(--twist);
   --font-serif: "Noto Serif SC", "Songti SC", serif;
   --font-sans: "Noto Sans SC", system-ui, sans-serif;
@@ -96,6 +97,7 @@
   --accent: oklch(0.28 0.02 240);
   --accent-foreground: oklch(0.92 0.01 250);
   --warn: oklch(0.76 0.15 60);
+  --ok: oklch(0.75 0.17 150);
   --twist: oklch(0.72 0.17 310);
   --destructive: oklch(0.65 0.2 25);
   --destructive-foreground: oklch(0.98 0 0);

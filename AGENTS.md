@@ -31,3 +31,5 @@ use the editor.
 
 - Plot continuation streams from src/routes/api/continue.ts via @lovable.dev/ai-gateway (openai/gpt-6-astra) as plain text; client typewriters it. Why: raw streaming response needs a server route.
 - Chapter text persists per chapter in localStorage (novelcraft:chapter:<id>). Why: phase 1 is local-first, no accounts.
+- Lorebook persists in localStorage (novelcraft:lore); locked rules + lore are sent to /api/continue as prompt constraints. Why: AI must respect hard constraints.
+- Keyword underline/hover uses a transparent mirror layer over an auto-height textarea inside one scroll container (LinkedEditor). Why: textarea can't style ranges; shared scroll avoids sync bugs.

@@ -5,6 +5,8 @@ const Body = z.object({
   context: z.string().max(20000),
   mode: z.enum(["steady", "danger", "twist", "director"]),
   instruction: z.string().max(500).optional(),
+  rules: z.array(z.string().max(200)).max(50).default([]),
+  lore: z.string().max(4000).default(""),
 });
 
 const MODE_TEXT: Record<string, string> = {
@@ -19,7 +21,7 @@ export const Route = createFileRoute("/api/continue")({
       POST: async ({ request }) => {
         const parsed = Body.safeParse(await request.json().catch(() => null));
         if (!parsed.success) return new Response("请求无效", { status: 400 });
-        const { context, mode, instruction } = parsed.data;
+        const { context, mode, instruction, rules, lore } = parsed.data;
         const { streamResponse, GatewayError } = await import("@lovable.dev/ai-gateway");
         const direction =
           mode === "director" ? `【导演指令】：${instruction ?? ""}` : MODE_TEXT[mode];
@@ -29,7 +31,7 @@ export const Route = createFileRoute("/api/continue")({
             model: "openai/gpt-6-astra",
             instructions:
               "你是一位顶尖的中文网络玄幻小说作者，文风凝练、画面感强、对话生动。根据给出的前文与剧情走向，续写紧接前文的下一段正文（约300-400字）。只输出正文，不要标题、不要解释、不要重复前文。段落之间用空行分隔。",
-            input: `前文（节选）：\n${context.slice(-3000)}\n\n剧情走向：${direction}\n\n请直接续写：`,
+            input: `${lore ? `世界观设定：\n${lore}\n\n` : ""}${rules.length ? `【锁定铁律——绝对不可违反，否则战力崩坏】：\n${rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n\n` : ""}前文（节选）：\n${context.slice(-3000)}\n\n剧情走向：${direction}\n\n请直接续写：`,
           });
           const body = new ReadableStream<Uint8Array>({
             async start(controller) {

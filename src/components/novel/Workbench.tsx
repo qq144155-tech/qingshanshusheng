@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen, ChevronDown, ChevronRight, Clock, FileText, Maximize2, Minimize2, Minus, Plus,
-  Shield, Sparkles, Wand2, Zap, Loader2, Square, Check,
+  Shield, Sparkles, Library, AlertTriangle, ShieldCheck, Wand2, Zap, Loader2, Square, Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   BOOK_TITLE, DEFAULT_CHAPTER, VOLUMES, countWords, findChapter, readMinutes,
 } from "@/lib/novel-data";
+import { EXAMPLE_LORE, checkViolations, lockedRules, type LoreEntry } from "@/lib/lore-data";
+import { LorePanel } from "./LorePanel";
+import { LinkedEditor } from "./LinkedEditor";
 
 type Mode = "steady" | "danger" | "twist" | "director";
 const KEY = (id: string) => `novelcraft:chapter:${id}`;
@@ -28,6 +31,27 @@ export function Workbench() {
   const [busy, setBusy] = useState<Mode | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [leftTab, setLeftTab] = useState<"toc" | "lore">("toc");
+  const [lore, setLore] = useState<LoreEntry[]>(EXAMPLE_LORE);
+  const [loreLoaded, setLoreLoaded] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("novelcraft:lore");
+      if (raw) setLore(JSON.parse(raw) as LoreEntry[]);
+    } catch { /* keep example */ }
+    setLoreLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (loreLoaded) localStorage.setItem("novelcraft:lore", JSON.stringify(lore));
+  }, [lore, loreLoaded]);
+
+  const loadExample = () => {
+    const userAdded = lore.filter((l) => !EXAMPLE_LORE.some((x) => x.id === l.id));
+    setLore([...EXAMPLE_LORE, ...userAdded]);
+    toast.success("已载入青云大陆示例世界观");
+  };
   const abortRef = useRef<AbortController | null>(null);
 
   const found = findChapter(chapterId);
@@ -76,7 +100,7 @@ export function Workbench() {
   };
 
   const scrollBottom = () => {
-    const el = areaRef.current;
+    const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   };
 
@@ -108,7 +132,11 @@ export function Workbench() {
       const res = await fetch("/api/continue", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ context: areaRef.current?.value ?? "", mode, ...(mode === "director" ? { instruction: instruction.trim() } : {}) }),
+        body: JSON.stringify({
+          context: areaRef.current?.value ?? "",
+          rules: lockedRules(lore).map((l) => l.rule),
+          lore: lore.map((l) => `${l.name}${l.realm ? `（${l.realm}）` : ""}：${l.desc}`).join("\n").slice(0, 4000),
+          mode, ...(mode === "director" ? { instruction: instruction.trim() } : {}) }),
         signal: ctrl.signal,
       });
       if (!res.ok || !res.body) throw new Error((await res.text()) || "推演失败");
@@ -126,11 +154,13 @@ export function Workbench() {
     } finally {
       done = true;
     }
-  }, [busy, instruction]);
+  }, [busy, instruction, lore]);
 
   const stop = () => abortRef.current?.abort();
 
   const words = countWords(text);
+  const rules = lockedRules(lore);
+  const violations = checkViolations(text, lore);
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
@@ -167,9 +197,13 @@ export function Workbench() {
       <div className="flex min-h-0 flex-1">
         {/* Outline */}
         {!focus && (
-          <aside className="w-60 shrink-0 overflow-y-auto border-r border-border bg-panel p-3">
-            <div className="mb-3 flex items-center gap-2 px-2 text-xs font-medium uppercase tracking-widest text-muted-foreground"><BookOpen className="h-3.5 w-3.5" />目录大纲</div>
-            {VOLUMES.map((v) => (
+          <aside className="w-72 shrink-0 overflow-y-auto border-r border-border bg-panel p-3">
+            <div role="tablist" className="mb-3 grid grid-cols-2 gap-1 rounded-md bg-secondary p-1 text-xs">
+              <button role="tab" aria-selected={leftTab === "toc"} onClick={() => setLeftTab("toc")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "toc" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><BookOpen className="h-3.5 w-3.5" />目录大纲</button>
+              <button role="tab" aria-selected={leftTab === "lore"} onClick={() => setLeftTab("lore")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "lore" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><Library className="h-3.5 w-3.5" />设定集</button>
+            </div>
+            {leftTab === "lore" && <LorePanel lore={lore} onChange={setLore} onLoadExample={loadExample} />}
+            {leftTab === "toc" && VOLUMES.map((v) => (
               <div key={v.id} className="mb-1">
                 <button
                   onClick={() => setOpen((o) => ({ ...o, [v.id]: !o[v.id] }))}
@@ -207,17 +241,8 @@ export function Workbench() {
               {focus ? <><Minimize2 className="h-3.5 w-3.5" />退出专注</> : <><Maximize2 className="h-3.5 w-3.5" />专注模式</>}
             </button>
           </div>
-          <div className="min-h-0 flex-1 px-6">
-            <textarea
-              ref={areaRef}
-              aria-label="正文"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              readOnly={!!busy}
-              placeholder="在此开始码字……"
-              style={{ fontSize }}
-              className="editor-scroll mx-auto block h-full w-full max-w-3xl resize-none bg-transparent pb-40 pt-4 font-serif leading-[2] tracking-wide outline-hidden placeholder:text-muted-foreground"
-            />
+          <div className="min-h-0 flex-1">
+            <LinkedEditor ref={areaRef} scrollRef={scrollRef} text={text} onChange={setText} lore={lore} fontSize={fontSize} readOnly={!!busy} />
           </div>
 
           {/* Director bar */}
@@ -250,6 +275,24 @@ export function Workbench() {
         {/* AI panel */}
         {!focus && (
           <aside className="w-80 shrink-0 overflow-y-auto border-l border-border bg-panel p-4">
+            <div data-testid="power-indicator" className={`mb-4 rounded-lg border p-3 ${violations.length ? "border-destructive/50 bg-destructive/10" : "border-ok/40 bg-ok/10"}`}>
+              <div className="flex items-center gap-2 text-xs font-medium">
+                <span className={`relative flex h-2.5 w-2.5 shrink-0`}>
+                  <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${violations.length ? "bg-destructive" : "bg-ok"}`} />
+                  <span className={`relative inline-flex h-2.5 w-2.5 rounded-full ${violations.length ? "bg-destructive" : "bg-ok"}`} />
+                </span>
+                {violations.length ? <AlertTriangle className="h-3.5 w-3.5 text-destructive" /> : <ShieldCheck className="h-3.5 w-3.5 text-ok" />}
+                <span className={violations.length ? "text-destructive" : "text-ok"}>战力一致性防崩</span>
+              </div>
+              <p className="mt-1.5 text-xs text-foreground">
+                {violations.length
+                  ? `检测到 ${violations.length} 处战力越级！`
+                  : `已锁定 ${rules.length} 条境界规则，未检测到战力越级`}
+              </p>
+              {violations.map((v) => (
+                <p key={v.entry.id} className="mt-1 text-xs text-muted-foreground">“{v.phrase}” 违反铁律：{v.entry.rule}</p>
+              ))}
+            </div>
             <div className="mb-1 flex items-center gap-2 text-sm font-semibold"><Sparkles className="h-4 w-4 text-primary" />AI 智囊</div>
             <p className="mb-4 text-xs text-muted-foreground">剧情走向 3 选 1，点击卡片即可续写下一段。</p>
             <div className="space-y-3">
