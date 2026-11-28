@@ -1,5 +1,6 @@
 import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Lock } from "lucide-react";
+import { Lock, Mountain, MessageSquareQuote, Hand, Loader2 } from "lucide-react";
+import { REFINE, type RefineId } from "@/lib/craft-prompts";
 import { CATEGORIES, linkSegments, type LoreEntry } from "@/lib/lore-data";
 
 type Props = {
@@ -9,15 +10,20 @@ type Props = {
   fontSize: number;
   readOnly: boolean;
   scrollRef: RefObject<HTMLDivElement | null>;
+  busy: string | null;
+  onRefine: (kind: RefineId, start: number, end: number) => void;
 };
+
+const REFINE_ICONS = { env: Mountain, dialog: MessageSquareQuote, action: Hand } as const;
 
 const TYPO = "mx-auto block w-full max-w-3xl whitespace-pre-wrap break-words pb-40 pt-4 font-serif leading-[2] tracking-wide";
 
 export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function LinkedEditor(
-  { text, onChange, lore, fontSize, readOnly, scrollRef }, ref,
+  { text, onChange, lore, fontSize, readOnly, scrollRef, busy, onRefine }, ref,
 ) {
   const inner = useRef<HTMLTextAreaElement | null>(null);
   const [hover, setHover] = useState<{ entry: LoreEntry; x: number; y: number; below: boolean } | null>(null);
+  const [sel, setSel] = useState<{ start: number; end: number; x: number; y: number } | null>(null);
   const segs = useMemo(() => linkSegments(text, lore), [text, lore]);
 
   useLayoutEffect(() => {
@@ -34,13 +40,26 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
   };
 
   return (
-    <div ref={scrollRef} className="editor-scroll h-full overflow-y-auto px-6" onScroll={() => setHover(null)}>
-      <div className="relative">
+    <div ref={scrollRef} className="editor-scroll h-full overflow-y-auto px-6" onScroll={() => { setHover(null); setSel(null); }}>
+      <div
+        className="relative"
+        onMouseUp={(e) => {
+          const x = e.clientX, y = e.clientY;
+          requestAnimationFrame(() => {
+            const el = inner.current;
+            if (!el) return;
+            const { selectionStart: a, selectionEnd: b } = el;
+            if (b - a >= 2 && el.value.slice(a, b).trim()) setSel({ start: a, end: b, x, y });
+            else setSel(null);
+          });
+        }}
+      >
         <textarea
           ref={setRef}
           aria-label="正文"
           value={text}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => { onChange(e.target.value); setSel(null); }}
+          onKeyDown={() => setSel(null)}
           readOnly={readOnly}
           placeholder="在此开始码字……"
           style={{ fontSize }}
@@ -78,6 +97,32 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
         </div>
       </div>
       {hover && <LoreCard {...hover} />}
+      {sel && (
+        <div
+          role="toolbar"
+          aria-label="局部精修"
+          onMouseDown={(e) => e.preventDefault()}
+          className="fixed z-50 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-lg border border-border bg-popover p-1 shadow-glow"
+          style={{ left: sel.x, top: sel.y - 12 }}
+        >
+          {(Object.keys(REFINE) as RefineId[]).map((k) => {
+            const Icon = REFINE_ICONS[k];
+            return (
+              <button
+                key={k}
+                disabled={!!busy}
+                onClick={() => { onRefine(k, sel.start, sel.end); setSel(null); }}
+                className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs text-popover-foreground hover:bg-primary/15 hover:text-primary disabled:opacity-50"
+              >
+                <Icon className="h-3.5 w-3.5" />【{REFINE[k].label}】
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {busy?.startsWith("refine-") && (
+        <div className="fixed left-1/2 top-20 z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-primary/40 bg-popover px-3 py-1 text-xs text-primary"><Loader2 className="h-3.5 w-3.5 animate-spin" />正在精修选中段落……</div>
+      )}
     </div>
   );
 });

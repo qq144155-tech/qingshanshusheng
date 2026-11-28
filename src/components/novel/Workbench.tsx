@@ -10,6 +10,8 @@ import {
 import { EXAMPLE_LORE, checkViolations, lockedRules, type LoreEntry } from "@/lib/lore-data";
 import { LorePanel } from "./LorePanel";
 import { LinkedEditor } from "./LinkedEditor";
+import { CraftTools, type Hook } from "./CraftTools";
+import { STYLES, type RefineId, type StyleId } from "@/lib/craft-prompts";
 
 type Mode = "steady" | "danger" | "twist" | "director";
 const KEY = (id: string) => `novelcraft:chapter:${id}`;
@@ -28,7 +30,14 @@ export function Workbench() {
   const [focus, setFocus] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>({ v1: true, v2: false });
   const [instruction, setInstruction] = useState("");
-  const [busy, setBusy] = useState<Mode | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [style, setStyle] = useState<StyleId>("qidian");
+  const [hooks, setHooks] = useState<Hook[]>([]);
+
+  useEffect(() => {
+    const st = localStorage.getItem("novelcraft:style");
+    if (st && st in STYLES) setStyle(st as StyleId);
+  }, []);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -94,7 +103,7 @@ export function Workbench() {
   };
 
   const switchChapter = (id: string) => {
-    if (busy) { toast.warning("推演进行中，请先停止"); return; }
+    if (busy) { toast.warning("AI 生成中，请先停止"); return; }
     setLoaded(false);
     setChapterId(id);
   };
@@ -104,57 +113,122 @@ export function Workbench() {
     if (el) el.scrollTop = el.scrollHeight;
   };
 
-  const run = useCallback(async (mode: Mode) => {
-    if (busy) return;
-    if (mode === "director" && !instruction.trim()) { toast.error("请先输入导演指令"); return; }
-    setBusy(mode);
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
+  const typewrite = (render: (acc: string) => (t: string) => string, scroll: boolean) => {
     const queue: string[] = [];
-    let done = false;
-    let started = false;
+    let acc = "";
+    let finished = false;
+    let resolve: () => void = () => {};
+    const drained = new Promise<void>((r) => { resolve = r; });
     const timer = setInterval(() => {
       if (queue.length) {
-        const n = Math.max(1, Math.ceil(queue.length / 30));
-        const chunk = queue.splice(0, n).join("");
-        setText((t) => {
-          if (!started) { started = true; return t.replace(/\s*$/, "") + "\n\n" + chunk.replace(/^\s+/, ""); }
-          return t + chunk;
-        });
-        requestAnimationFrame(scrollBottom);
-      } else if (done) {
+        acc += queue.splice(0, Math.max(1, Math.ceil(queue.length / 30))).join("");
+        setText(render(acc));
+        if (scroll) requestAnimationFrame(scrollBottom);
+      } else if (finished) {
         clearInterval(timer);
-        setBusy(null);
-        if (mode === "director") setInstruction("");
+        resolve();
       }
     }, 28);
+    return {
+      push: (s: string) => queue.push(...Array.from(s)),
+      finish: () => { finished = true; return drained; },
+    };
+  };
+
+  const ctxPayload = () => ({
+    context: areaRef.current?.value ?? "",
+    rules: lockedRules(lore).map((l) => l.rule),
+    lore: lore.map((l) => `${l.name}${l.realm ? `（${l.realm}）` : ""}：${l.desc}`).join("\n").slice(0, 4000),
+    style,
+  });
+
+  /** Streams AI text from /api/continue into the chapter using the given render. */
+  const streamInto = async (key: string, extra: object, render: (acc: string) => (t: string) => string, scroll = true) => {
+    setBusy(key);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const tw = typewrite(render, scroll);
+    let ok = false;
     try {
       const res = await fetch("/api/continue", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          context: areaRef.current?.value ?? "",
-          rules: lockedRules(lore).map((l) => l.rule),
-          lore: lore.map((l) => `${l.name}${l.realm ? `（${l.realm}）` : ""}：${l.desc}`).join("\n").slice(0, 4000),
-          mode, ...(mode === "director" ? { instruction: instruction.trim() } : {}) }),
+        body: JSON.stringify({ ...ctxPayload(), ...extra }),
         signal: ctrl.signal,
       });
-      if (!res.ok || !res.body) throw new Error((await res.text()) || "推演失败");
+      if (!res.ok || !res.body) throw new Error((await res.text()) || "生成失败");
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       for (;;) {
         const { value, done: d } = await reader.read();
         if (d) break;
-        queue.push(...Array.from(dec.decode(value, { stream: true })));
+        tw.push(dec.decode(value, { stream: true }));
       }
+      ok = true;
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === "AbortError")) {
-        toast.error(e instanceof Error ? e.message : "推演失败");
-      }
-    } finally {
-      done = true;
+      if (!(e instanceof DOMException && e.name === "AbortError")) toast.error(e instanceof Error ? e.message : "生成失败");
     }
-  }, [busy, instruction, lore]);
+    await tw.finish();
+    setBusy(null);
+    return ok;
+  };
+
+  const appendRender = (base: string) => (acc: string) => () =>
+    base.replace(/\s*$/, "") + "\n\n" + acc.replace(/^\s+/, "");
+
+  const run = useCallback(async (mode: Mode) => {
+    if (busy) return;
+    if (mode === "director" && !instruction.trim()) { toast.error("请先输入导演指令"); return; }
+    const base = areaRef.current?.value ?? text;
+    const ok = await streamInto(mode, { task: "continue", mode, ...(mode === "director" ? { instruction: instruction.trim() } : {}) }, appendRender(base));
+    if (ok && mode === "director") setInstruction("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, instruction, lore, style, text]);
+
+  const runFight = async (fight: { a: string; b: string; skill: string }) => {
+    if (busy) return;
+    const base = areaRef.current?.value ?? text;
+    await streamInto("fight", { task: "fight", fight }, appendRender(base));
+  };
+
+  const runRefine = async (kind: RefineId, start: number, end: number) => {
+    if (busy) return;
+    const full = areaRef.current?.value ?? text;
+    const selected = full.slice(start, end);
+    if (!selected.trim()) return;
+    const pre = full.slice(0, start);
+    const post = full.slice(end);
+    await streamInto(`refine-${kind}`, { task: "refine", refine: { kind, text: selected.slice(0, 3000) } }, (acc) => () => pre + acc.trim() + post, false);
+  };
+
+  const fetchHooks = async () => {
+    if (busy) return;
+    setBusy("hooks");
+    setHooks([]);
+    try {
+      const res = await fetch("/api/hooks", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ctxPayload()) });
+      const data = (await res.json()) as { hooks?: Hook[]; error?: string };
+      if (!res.ok || !data.hooks) throw new Error(data.error ?? "生成失败");
+      setHooks(data.hooks);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "生成失败");
+    }
+    setBusy(null);
+  };
+
+  const adoptHook = async (h: Hook) => {
+    if (busy) return;
+    const full = (areaRef.current?.value ?? text).replace(/\s*$/, "");
+    const cut = full.lastIndexOf("\n");
+    const base = cut >= 0 ? full.slice(0, cut) : "";
+    setHooks([]);
+    setBusy("adopt");
+    const tw = typewrite((acc) => () => (base ? base.replace(/\s*$/, "") + "\n\n" : "") + acc, true);
+    tw.push(h.text.trim());
+    await tw.finish();
+    setBusy(null);
+    toast.success(`已采纳「${h.type}」，替换章末段落`);
+  };
 
   const stop = () => abortRef.current?.abort();
 
@@ -186,6 +260,17 @@ export function Workbench() {
               </optgroup>
             ))}
           </select>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            文风
+            <select
+              aria-label="文风切换"
+              value={style}
+              onChange={(e) => { const v = e.target.value as StyleId; setStyle(v); localStorage.setItem("novelcraft:style", v); toast.success(`已切换为【${STYLES[v].label}】，后续推演将遵循该文风`); }}
+              className="rounded-md border border-input bg-secondary px-2 py-1 text-sm text-foreground outline-hidden focus:ring-2 focus:ring-ring"
+            >
+              {(Object.keys(STYLES) as StyleId[]).map((k) => <option key={k} value={k}>【{STYLES[k].label}】</option>)}
+            </select>
+          </label>
           <div className="ml-auto flex items-center gap-4 text-sm text-muted-foreground">
             <span className="flex items-center gap-1.5"><FileText className="h-4 w-4" /><b data-testid="word-count" className="text-foreground tabular-nums">{words.toLocaleString()}</b> 字</span>
             <span className="flex items-center gap-1.5"><Clock className="h-4 w-4" />约 {readMinutes(words)} 分钟</span>
@@ -242,7 +327,7 @@ export function Workbench() {
             </button>
           </div>
           <div className="min-h-0 flex-1">
-            <LinkedEditor ref={areaRef} scrollRef={scrollRef} text={text} onChange={setText} lore={lore} fontSize={fontSize} readOnly={!!busy} />
+            <LinkedEditor ref={areaRef} scrollRef={scrollRef} text={text} onChange={setText} lore={lore} fontSize={fontSize} readOnly={!!busy} busy={busy} onRefine={(k, a, b) => void runRefine(k, a, b)} />
           </div>
 
           {/* Director bar */}
@@ -315,7 +400,16 @@ export function Workbench() {
                 );
               })}
             </div>
-            {busy && <p className="mt-4 flex items-center gap-2 text-xs text-primary"><Loader2 className="h-3.5 w-3.5 animate-spin" />正在推演剧情……</p>}
+            {busy && <p className="mt-4 flex items-center gap-2 text-xs text-primary"><Loader2 className="h-3.5 w-3.5 animate-spin" />AI 生成中……</p>}
+            <CraftTools
+              busy={busy}
+              lore={lore}
+              hooks={hooks}
+              onHooks={() => void fetchHooks()}
+              onAdopt={(h) => void adoptHook(h)}
+              onDismissHooks={() => setHooks([])}
+              onFight={(f) => void runFight(f)}
+            />
           </aside>
         )}
       </div>

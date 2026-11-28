@@ -1,12 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { ANTI_AI, REFINE, STYLES } from "@/lib/craft-prompts";
 
 const Body = z.object({
   context: z.string().max(20000),
-  mode: z.enum(["steady", "danger", "twist", "director"]),
+  task: z.enum(["continue", "fight", "refine"]).default("continue"),
+  mode: z.enum(["steady", "danger", "twist", "director"]).default("steady"),
   instruction: z.string().max(500).optional(),
   rules: z.array(z.string().max(200)).max(50).default([]),
   lore: z.string().max(4000).default(""),
+  style: z.enum(["fanqie", "qidian"]).default("qidian"),
+  fight: z.object({ a: z.string().max(60), b: z.string().max(60), skill: z.string().max(100) }).optional(),
+  refine: z.object({ kind: z.enum(["env", "dialog", "action"]), text: z.string().min(1).max(3000) }).optional(),
 });
 
 const MODE_TEXT: Record<string, string> = {
@@ -21,17 +26,28 @@ export const Route = createFileRoute("/api/continue")({
       POST: async ({ request }) => {
         const parsed = Body.safeParse(await request.json().catch(() => null));
         if (!parsed.success) return new Response("请求无效", { status: 400 });
-        const { context, mode, instruction, rules, lore } = parsed.data;
+        const d = parsed.data;
         const { streamResponse, GatewayError } = await import("@lovable.dev/ai-gateway");
-        const direction =
-          mode === "director" ? `【导演指令】：${instruction ?? ""}` : MODE_TEXT[mode];
+        const base = `${d.lore ? `世界观设定：\n${d.lore}\n\n` : ""}${d.rules.length ? `【锁定铁律——绝对不可违反，否则战力崩坏】：\n${d.rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n\n` : ""}`;
+        let task: string;
+        let input: string;
+        if (d.task === "fight" && d.fight) {
+          task = "写一段玄幻打戏战斗分镜（约400-500字），必须包含：招式神威、法相天地或异象、兵刃碰撞的细节、围观同门倒吸凉气的震撼反应。战斗结果须符合双方境界与铁律。";
+          input = `${base}前文（节选）：\n${d.context.slice(-1500)}\n\n交手双方：${d.fight.a} VS ${d.fight.b}\n动用功法/法宝：${d.fight.skill}\n\n请直接输出战斗正文：`;
+        } else if (d.task === "refine" && d.refine) {
+          task = `精修给定段落。要求：${REFINE[d.refine.kind].prompt} 只输出改写后的段落本身，不要任何说明。`;
+          input = `${base}上下文（节选）：\n${d.context.slice(-1200)}\n\n需要精修的段落：\n${d.refine.text}\n\n改写结果：`;
+        } else {
+          task = "根据前文与剧情走向，续写紧接前文的下一段正文（约300-400字）。不要重复前文。";
+          const direction = d.mode === "director" ? `【导演指令】：${d.instruction ?? ""}` : MODE_TEXT[d.mode];
+          input = `${base}前文（节选）：\n${d.context.slice(-3000)}\n\n剧情走向：${direction}\n\n请直接续写：`;
+        }
         const encoder = new TextEncoder();
         try {
           const stream = await streamResponse({
             model: "openai/gpt-6-astra",
-            instructions:
-              "你是一位顶尖的中文网络玄幻小说作者，文风凝练、画面感强、对话生动。根据给出的前文与剧情走向，续写紧接前文的下一段正文（约300-400字）。只输出正文，不要标题、不要解释、不要重复前文。段落之间用空行分隔。",
-            input: `${lore ? `世界观设定：\n${lore}\n\n` : ""}${rules.length ? `【锁定铁律——绝对不可违反，否则战力崩坏】：\n${rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n\n` : ""}前文（节选）：\n${context.slice(-3000)}\n\n剧情走向：${direction}\n\n请直接续写：`,
+            instructions: `你是一位顶尖的中文网络玄幻小说作者。${STYLES[d.style].prompt}${ANTI_AI}${task}只输出正文，不要标题与解释，段落之间用空行分隔。`,
+            input,
           });
           const body = new ReadableStream<Uint8Array>({
             async start(controller) {
@@ -44,7 +60,7 @@ export const Route = createFileRoute("/api/continue")({
                 }
               } catch (err) {
                 console.error("stream error", err);
-                controller.enqueue(encoder.encode("\n[推演中断，请重试]"));
+                controller.enqueue(encoder.encode("\n[生成中断，请重试]"));
               }
               controller.close();
             },
@@ -55,8 +71,7 @@ export const Route = createFileRoute("/api/continue")({
         } catch (err) {
           console.error("gateway error", err);
           const status = err instanceof GatewayError && err.httpStatus ? err.httpStatus : 500;
-          const msg =
-            status === 402 ? "AI 额度不足，请充值后再试" : status === 429 ? "请求过于频繁，请稍后再试" : "AI 推演失败，请稍后重试";
+          const msg = status === 402 ? "AI 额度不足，请充值后再试" : status === 429 ? "请求过于频繁，请稍后再试" : "AI 生成失败，请稍后重试";
           return new Response(msg, { status });
         }
       },

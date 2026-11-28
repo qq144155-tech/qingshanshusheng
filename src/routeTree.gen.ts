@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiContinueRouteImport } from './routes/api/continue'
+import { Route as ApiHooksRouteImport } from './routes/api/hooks'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,31 +23,40 @@ const ApiContinueRoute = ApiContinueRouteImport.update({
   path: '/api/continue',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiHooksRoute = ApiHooksRouteImport.update({
+  id: '/api/hooks',
+  path: '/api/hooks',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/continue': typeof ApiContinueRoute
+  '/api/hooks': typeof ApiHooksRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/continue': typeof ApiContinueRoute
+  '/api/hooks': typeof ApiHooksRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/api/continue': typeof ApiContinueRoute
+  '/api/hooks': typeof ApiHooksRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/continue'
+  fullPaths: '/' | '/api/continue' | '/api/hooks'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/continue'
-  id: '__root__' | '/' | '/api/continue'
+  to: '/' | '/api/continue' | '/api/hooks'
+  id: '__root__' | '/' | '/api/continue' | '/api/hooks'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiContinueRoute: typeof ApiContinueRoute
+  ApiHooksRoute: typeof ApiHooksRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +75,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiContinueRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/hooks': {
+      id: '/api/hooks'
+      path: '/api/hooks'
+      fullPath: '/api/hooks'
+      preLoaderRoute: typeof ApiHooksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiContinueRoute: ApiContinueRoute,
+  ApiHooksRoute: ApiHooksRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
