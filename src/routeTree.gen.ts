@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiContinueRouteImport } from './routes/api/continue'
 import { Route as ApiHooksRouteImport } from './routes/api/hooks'
+import { Route as ApiRelationsRouteImport } from './routes/api/relations'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -28,35 +29,44 @@ const ApiHooksRoute = ApiHooksRouteImport.update({
   path: '/api/hooks',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiRelationsRoute = ApiRelationsRouteImport.update({
+  id: '/api/relations',
+  path: '/api/relations',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/continue': typeof ApiContinueRoute
   '/api/hooks': typeof ApiHooksRoute
+  '/api/relations': typeof ApiRelationsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/continue': typeof ApiContinueRoute
   '/api/hooks': typeof ApiHooksRoute
+  '/api/relations': typeof ApiRelationsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/api/continue': typeof ApiContinueRoute
   '/api/hooks': typeof ApiHooksRoute
+  '/api/relations': typeof ApiRelationsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/continue' | '/api/hooks'
+  fullPaths: '/' | '/api/continue' | '/api/hooks' | '/api/relations'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/continue' | '/api/hooks'
-  id: '__root__' | '/' | '/api/continue' | '/api/hooks'
+  to: '/' | '/api/continue' | '/api/hooks' | '/api/relations'
+  id: '__root__' | '/' | '/api/continue' | '/api/hooks' | '/api/relations'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiContinueRoute: typeof ApiContinueRoute
   ApiHooksRoute: typeof ApiHooksRoute
+  ApiRelationsRoute: typeof ApiRelationsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -82,6 +92,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHooksRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/relations': {
+      id: '/api/relations'
+      path: '/api/relations'
+      fullPath: '/api/relations'
+      preLoaderRoute: typeof ApiRelationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -89,6 +106,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiContinueRoute: ApiContinueRoute,
   ApiHooksRoute: ApiHooksRoute,
+  ApiRelationsRoute: ApiRelationsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

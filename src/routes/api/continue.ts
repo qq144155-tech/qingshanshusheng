@@ -4,13 +4,15 @@ import { ANTI_AI, REFINE, STYLES } from "@/lib/craft-prompts";
 
 const Body = z.object({
   context: z.string().max(20000),
-  task: z.enum(["continue", "fight", "refine"]).default("continue"),
+  task: z.enum(["continue", "fight", "refine", "fuse"]).default("continue"),
   mode: z.enum(["steady", "danger", "twist", "director"]).default("steady"),
   instruction: z.string().max(500).optional(),
   rules: z.array(z.string().max(200)).max(50).default([]),
   lore: z.string().max(4000).default(""),
   style: z.enum(["fanqie", "qidian"]).default("qidian"),
   fight: z.object({ a: z.string().max(60), b: z.string().max(60), skill: z.string().max(100) }).optional(),
+  variant: z.enum(["A", "B"]).optional(),
+  fuse: z.object({ a: z.string().min(1).max(4000), b: z.string().min(1).max(4000) }).optional(),
   refine: z.object({ kind: z.enum(["env", "dialog", "action"]), text: z.string().min(1).max(3000) }).optional(),
 });
 
@@ -37,10 +39,14 @@ export const Route = createFileRoute("/api/continue")({
         } else if (d.task === "refine" && d.refine) {
           task = `精修给定段落。要求：${REFINE[d.refine.kind].prompt} 只输出改写后的段落本身，不要任何说明。`;
           input = `${base}上下文（节选）：\n${d.context.slice(-1200)}\n\n需要精修的段落：\n${d.refine.text}\n\n改写结果：`;
+        } else if (d.task === "fuse" && d.fuse) {
+          task = "将两个剧情分支融合为一个最佳版本（约400字）：保留分支A中最精彩的动作戏与画面，吸收分支B中最出彩的台词与情绪交锋，剧情须连贯统一，不得自相矛盾。";
+          input = `${base}前文（节选）：\n${d.context.slice(-1200)}\n\n分支A：\n${d.fuse.a}\n\n分支B：\n${d.fuse.b}\n\n融合版正文：`;
         } else {
           task = "根据前文与剧情走向，续写紧接前文的下一段正文（约300-400字）。不要重复前文。";
           const direction = d.mode === "director" ? `【导演指令】：${d.instruction ?? ""}` : MODE_TEXT[d.mode];
-          input = `${base}前文（节选）：\n${d.context.slice(-3000)}\n\n剧情走向：${direction}\n\n请直接续写：`;
+          const variant = d.variant === "A" ? "\n本分支侧重：动作戏与画面冲击，招式与场面描写更足。" : d.variant === "B" ? "\n本分支侧重：人物台词与情绪交锋，用对话推动剧情，走向与常规思路不同。" : "";
+          input = `${base}前文（节选）：\n${d.context.slice(-3000)}\n\n剧情走向：${direction}${variant}\n\n请直接续写：`;
         }
         const encoder = new TextEncoder();
         try {

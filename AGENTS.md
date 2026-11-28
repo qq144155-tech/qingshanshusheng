@@ -34,3 +34,5 @@ use the editor.
 - Lorebook persists in localStorage (novelcraft:lore); locked rules + lore are sent to /api/continue as prompt constraints. Why: AI must respect hard constraints.
 - Keyword underline/hover uses a transparent mirror layer over an auto-height textarea inside one scroll container (LinkedEditor). Why: textarea can't style ranges; shared scroll avoids sync bugs.
 - All streamed AI writing (continue/fight/refine) goes through /api/continue with a `task` field; cliffhanger options use /api/hooks (non-streaming JSON schema). Style + anti-AI prompts live in src/lib/craft-prompts.ts. Why: one prompt pipeline keeps lore rules and style applied everywhere.
+- Pacing wave is computed locally (src/lib/pacing.ts, lexicon-based tension, phases by share of a 3000-word chapter). Why: instant, free, updates on every keystroke.
+- Relations persist in localStorage (novelcraft:relations); /api/relations does AI extraction on demand. A/B branches stream in parallel with `variant`; fusion uses task "fuse".

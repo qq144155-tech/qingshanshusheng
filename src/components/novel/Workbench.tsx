@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen, ChevronDown, ChevronRight, Clock, FileText, Maximize2, Minimize2, Minus, Plus,
-  Shield, Sparkles, Library, AlertTriangle, ShieldCheck, Wand2, Zap, Loader2, Square, Check,
+  Shield, Sparkles, Library, AlertTriangle, Users, Columns2, Keyboard, ShieldCheck, Wand2, Zap, Loader2, Square, Check,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -11,6 +11,10 @@ import { EXAMPLE_LORE, checkViolations, lockedRules, type LoreEntry } from "@/li
 import { LorePanel } from "./LorePanel";
 import { LinkedEditor } from "./LinkedEditor";
 import { CraftTools, type Hook } from "./CraftTools";
+import { PacingWave } from "./PacingWave";
+import { RelationsPanel } from "./RelationsPanel";
+import { ABPanel, type AB } from "./ABPanel";
+import { DEFAULT_RELATIONS, clampAffinity, type Relations, type Status, STATUSES } from "@/lib/relations";
 import { STYLES, type RefineId, type StyleId } from "@/lib/craft-prompts";
 
 type Mode = "steady" | "danger" | "twist" | "director";
@@ -41,7 +45,21 @@ export function Workbench() {
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [leftTab, setLeftTab] = useState<"toc" | "lore">("toc");
+  const [leftTab, setLeftTab] = useState<"toc" | "lore" | "people">("toc");
+  const [abMode, setAbMode] = useState(false);
+  const [ab, setAb] = useState<AB>({ a: "", b: "", fused: "" });
+  const [rel, setRel] = useState<Relations>(DEFAULT_RELATIONS);
+  const [relLoaded, setRelLoaded] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("novelcraft:relations");
+      if (raw) setRel(JSON.parse(raw) as Relations);
+    } catch { /* keep default */ }
+    setRelLoaded(true);
+  }, []);
+  useEffect(() => {
+    if (relLoaded) localStorage.setItem("novelcraft:relations", JSON.stringify(rel));
+  }, [rel, relLoaded]);
   const [lore, setLore] = useState<LoreEntry[]>(EXAMPLE_LORE);
   const [loreLoaded, setLoreLoaded] = useState(false);
 
@@ -142,6 +160,28 @@ export function Workbench() {
     style,
   });
 
+  /** Reads a /api/continue text stream, calling onChunk for each piece. */
+  const fetchStream = async (extra: object, onChunk: (s: string) => void, signal: AbortSignal) => {
+    const res = await fetch("/api/continue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...ctxPayload(), ...extra }),
+      signal,
+    });
+    if (!res.ok || !res.body) throw new Error((await res.text()) || "生成失败");
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    for (;;) {
+      const { value, done: d } = await reader.read();
+      if (d) break;
+      onChunk(dec.decode(value, { stream: true }));
+    }
+  };
+
+  const reportError = (e: unknown) => {
+    if (!(e instanceof DOMException && e.name === "AbortError")) toast.error(e instanceof Error ? e.message : "生成失败");
+  };
+
   /** Streams AI text from /api/continue into the chapter using the given render. */
   const streamInto = async (key: string, extra: object, render: (acc: string) => (t: string) => string, scroll = true) => {
     setBusy(key);
@@ -150,40 +190,121 @@ export function Workbench() {
     const tw = typewrite(render, scroll);
     let ok = false;
     try {
-      const res = await fetch("/api/continue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...ctxPayload(), ...extra }),
-        signal: ctrl.signal,
-      });
-      if (!res.ok || !res.body) throw new Error((await res.text()) || "生成失败");
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      for (;;) {
-        const { value, done: d } = await reader.read();
-        if (d) break;
-        tw.push(dec.decode(value, { stream: true }));
-      }
+      await fetchStream(extra, tw.push, ctrl.signal);
       ok = true;
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === "AbortError")) toast.error(e instanceof Error ? e.message : "生成失败");
+      reportError(e);
     }
     await tw.finish();
     setBusy(null);
     return ok;
   };
 
+  const runAB = async (extra: object) => {
+    setBusy("ab");
+    setAb({ a: "", b: "", fused: "" });
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const results = await Promise.allSettled((["A", "B"] as const).map((v) =>
+      fetchStream({ ...extra, variant: v }, (c) => setAb((x) => (v === "A" ? { ...x, a: x.a + c } : { ...x, b: x.b + c })), ctrl.signal)));
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed && failed.status === "rejected") reportError(failed.reason);
+    setBusy(null);
+    return !failed;
+  };
+
+  const runFuse = async () => {
+    if (busy || !ab.a || !ab.b) return;
+    setBusy("fuse");
+    setAb((x) => ({ ...x, fused: "" }));
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      await fetchStream({ task: "fuse", fuse: { a: ab.a.slice(0, 4000), b: ab.b.slice(0, 4000) } }, (c) => setAb((x) => ({ ...x, fused: x.fused + c })), ctrl.signal);
+    } catch (e) { reportError(e); }
+    setBusy(null);
+  };
+
+  const adoptText = async (t: string, label: string) => {
+    if (busy || !t.trim()) return;
+    const base = areaRef.current?.value ?? text;
+    setAb({ a: "", b: "", fused: "" });
+    setBusy("adopt");
+    const tw = typewrite(appendRender(base), true);
+    tw.push(t.trim());
+    await tw.finish();
+    setBusy(null);
+    toast.success(`已采纳${label}`);
+  };
+
+  const analyzeRelations = async () => {
+    if (busy) return;
+    setBusy("relations");
+    try {
+      const characters = lore.filter((l) => l.category === "character").map((l) => l.name);
+      const res = await fetch("/api/relations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ context: areaRef.current?.value ?? text, characters, current: rel.links.map((l) => `${l.from}->${l.to}:${l.affinity}`).join("；") }),
+      });
+      const data = (await res.json()) as { statuses?: { name: string; status: string }[]; links?: { from: string; to: string; affinity: number; note: string }[]; error?: string };
+      if (!res.ok || !data.links || !data.statuses) throw new Error(data.error ?? "分析失败");
+      setRel((r) => {
+        const statuses = { ...r.statuses };
+        for (const st of data.statuses ?? []) if ((STATUSES as readonly string[]).includes(st.status)) statuses[st.name] = st.status as Status;
+        const links = [...r.links];
+        for (const l of data.links ?? []) {
+          if (!l.from || !l.to || l.from === l.to) continue;
+          const i = links.findIndex((x) => x.from === l.from && x.to === l.to);
+          const next = { from: l.from, to: l.to, affinity: clampAffinity(l.affinity), note: l.note };
+          if (i >= 0) links[i] = { ...links[i]!, ...next };
+          else links.push({ id: `l${Date.now()}${links.length}`, ...next });
+        }
+        return { statuses, links };
+      });
+      toast.success("已根据本章更新人物关系");
+    } catch (e) { reportError(e); }
+    setBusy(null);
+  };
+
   const appendRender = (base: string) => (acc: string) => () =>
     base.replace(/\s*$/, "") + "\n\n" + acc.replace(/^\s+/, "");
 
-  const run = useCallback(async (mode: Mode) => {
+  const run = useCallback(async (mode: Mode, override?: string) => {
     if (busy) return;
-    if (mode === "director" && !instruction.trim()) { toast.error("请先输入导演指令"); return; }
+    const instr = (override ?? instruction).trim();
+    if (mode === "director" && !instr) { toast.error("请先输入导演指令"); return; }
+    const extra = { task: "continue", mode, ...(mode === "director" ? { instruction: instr } : {}) };
     const base = areaRef.current?.value ?? text;
-    const ok = await streamInto(mode, { task: "continue", mode, ...(mode === "director" ? { instruction: instruction.trim() } : {}) }, appendRender(base));
-    if (ok && mode === "director") setInstruction("");
+    const ok = abMode ? await runAB(extra) : await streamInto(mode, extra, appendRender(base));
+    if (ok && mode === "director" && override === undefined) setInstruction("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, instruction, lore, style, text]);
+  }, [busy, instruction, lore, style, text, abMode]);
+
+  const runRef = useRef(run);
+  runRef.current = run;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const idx = ["Digit1", "Digit2", "Digit3"].indexOf(e.code);
+      const card = CARDS[idx];
+      if (!card) return;
+      e.preventDefault();
+      void runRef.current(card.mode);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  /** Tab: adopt the current AI suggestion — fused version, then branch A, then first hook. */
+  const adoptCurrent = () => {
+    if (busy) return false;
+    if (ab.fused) { void adoptText(ab.fused, "融合版"); return true; }
+    if (ab.a) { void adoptText(ab.a, "分支 A"); return true; }
+    const h = hooks[0];
+    if (h) { void adoptHook(h); return true; }
+    return false;
+  };
 
   const runFight = async (fight: { a: string; b: string; skill: string }) => {
     if (busy) return;
@@ -278,15 +399,18 @@ export function Workbench() {
           </div>
         </header>
       )}
+      {!focus && <PacingWave text={text} />}
 
       <div className="flex min-h-0 flex-1">
         {/* Outline */}
         {!focus && (
           <aside className="w-72 shrink-0 overflow-y-auto border-r border-border bg-panel p-3">
-            <div role="tablist" className="mb-3 grid grid-cols-2 gap-1 rounded-md bg-secondary p-1 text-xs">
+            <div role="tablist" className="mb-3 grid grid-cols-3 gap-1 rounded-md bg-secondary p-1 text-xs">
               <button role="tab" aria-selected={leftTab === "toc"} onClick={() => setLeftTab("toc")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "toc" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><BookOpen className="h-3.5 w-3.5" />目录大纲</button>
               <button role="tab" aria-selected={leftTab === "lore"} onClick={() => setLeftTab("lore")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "lore" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><Library className="h-3.5 w-3.5" />设定集</button>
+              <button role="tab" aria-selected={leftTab === "people"} onClick={() => setLeftTab("people")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "people" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><Users className="h-3.5 w-3.5" />人物</button>
             </div>
+            {leftTab === "people" && <RelationsPanel characters={lore.filter((l) => l.category === "character").map((l) => l.name)} rel={rel} onChange={setRel} onAnalyze={() => void analyzeRelations()} busy={busy} />}
             {leftTab === "lore" && <LorePanel lore={lore} onChange={setLore} onLoadExample={loadExample} />}
             {leftTab === "toc" && VOLUMES.map((v) => (
               <div key={v.id} className="mb-1">
@@ -327,7 +451,7 @@ export function Workbench() {
             </button>
           </div>
           <div className="min-h-0 flex-1">
-            <LinkedEditor ref={areaRef} scrollRef={scrollRef} text={text} onChange={setText} lore={lore} fontSize={fontSize} readOnly={!!busy} busy={busy} onRefine={(k, a, b) => void runRefine(k, a, b)} />
+            <LinkedEditor ref={areaRef} scrollRef={scrollRef} text={text} onChange={setText} lore={lore} fontSize={fontSize} readOnly={!!busy} busy={busy} onRefine={(k, a, b) => void runRefine(k, a, b)} onTab={adoptCurrent} onSlash={(v) => void run("director", v)} />
           </div>
 
           {/* Director bar */}
@@ -355,11 +479,17 @@ export function Workbench() {
               )}
             </form>
           </div>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0.5 flex justify-center gap-3 text-[10px] text-muted-foreground/60" data-testid="hotkey-hints">
+            <Keyboard className="h-3 w-3" />
+            <span><kbd className="font-sans">/</kbd> 原地导演指令</span>
+            <span><kbd className="font-sans">Tab</kbd> 采纳 AI 建议</span>
+            <span><kbd className="font-sans">Alt+1/2/3</kbd> 选定走向卡片</span>
+          </div>
         </main>
 
         {/* AI panel */}
         {!focus && (
-          <aside className="w-80 shrink-0 overflow-y-auto border-l border-border bg-panel p-4">
+          <aside className={`${abMode ? "w-[34rem]" : "w-80"} shrink-0 overflow-y-auto border-l border-border bg-panel p-4 transition-[width]`}>
             <div data-testid="power-indicator" className={`mb-4 rounded-lg border p-3 ${violations.length ? "border-destructive/50 bg-destructive/10" : "border-ok/40 bg-ok/10"}`}>
               <div className="flex items-center gap-2 text-xs font-medium">
                 <span className={`relative flex h-2.5 w-2.5 shrink-0`}>
@@ -379,9 +509,13 @@ export function Workbench() {
               ))}
             </div>
             <div className="mb-1 flex items-center gap-2 text-sm font-semibold"><Sparkles className="h-4 w-4 text-primary" />AI 智囊</div>
-            <p className="mb-4 text-xs text-muted-foreground">剧情走向 3 选 1，点击卡片即可续写下一段。</p>
-            <div className="space-y-3">
-              {CARDS.map((c) => {
+            <p className="mb-3 text-xs text-muted-foreground">剧情走向 3 选 1，点击卡片即可续写下一段。</p>
+            <div role="radiogroup" aria-label="推演模式" className="mb-3 grid grid-cols-2 gap-1 rounded-md bg-secondary p-1 text-xs">
+              <button role="radio" aria-checked={!abMode} disabled={!!busy} onClick={() => setAbMode(false)} className={`rounded px-2 py-1.5 ${!abMode ? "bg-card text-primary" : "text-muted-foreground"}`}>单走向直写</button>
+              <button role="radio" aria-checked={abMode} disabled={!!busy} onClick={() => setAbMode(true)} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${abMode ? "bg-card text-primary" : "text-muted-foreground"}`}><Columns2 className="h-3.5 w-3.5" />A/B 双走向盲测</button>
+            </div>
+            <div className={abMode ? "grid grid-cols-3 gap-2" : "space-y-3"}>
+              {CARDS.map((c, i) => {
                 const Icon = c.icon;
                 const active = busy === c.mode;
                 return (
@@ -392,14 +526,15 @@ export function Workbench() {
                     className={`group w-full rounded-xl border bg-card p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary hover:shadow-glow disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 ${active ? "border-primary shadow-glow" : "border-border"}`}
                   >
                     <div className="mb-2 flex items-center justify-between">
-                      <span className={`flex items-center gap-2 font-serif text-base font-bold ${c.tone}`}><Icon className="h-4 w-4" />【{c.title}】</span>
-                      {active && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
+                      <span className={`flex items-center gap-1.5 font-serif font-bold ${abMode ? "text-sm" : "text-base"} ${c.tone}`}><Icon className="h-4 w-4" />【{c.title}】</span>
+                      {active ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : <kbd className="rounded border border-border px-1 font-sans text-[10px] text-muted-foreground/70">Alt+{i + 1}</kbd>}
                     </div>
                     <p className="text-xs leading-relaxed text-muted-foreground">{c.desc}</p>
                   </button>
                 );
               })}
             </div>
+            {abMode && <ABPanel ab={ab} busy={busy} onAdopt={(t, l) => void adoptText(t, l)} onFuse={() => void runFuse()} />}
             {busy && <p className="mt-4 flex items-center gap-2 text-xs text-primary"><Loader2 className="h-3.5 w-3.5 animate-spin" />AI 生成中……</p>}
             <CraftTools
               busy={busy}

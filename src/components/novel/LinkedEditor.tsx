@@ -1,5 +1,5 @@
 import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Lock, Mountain, MessageSquareQuote, Hand, Loader2 } from "lucide-react";
+import { Clapperboard, Lock, Mountain, MessageSquareQuote, Hand, Loader2 } from "lucide-react";
 import { REFINE, type RefineId } from "@/lib/craft-prompts";
 import { CATEGORIES, linkSegments, type LoreEntry } from "@/lib/lore-data";
 
@@ -12,6 +12,9 @@ type Props = {
   scrollRef: RefObject<HTMLDivElement | null>;
   busy: string | null;
   onRefine: (kind: RefineId, start: number, end: number) => void;
+  /** Returns true when an AI suggestion was adopted. */
+  onTab: () => boolean;
+  onSlash: (instruction: string) => void;
 };
 
 const REFINE_ICONS = { env: Mountain, dialog: MessageSquareQuote, action: Hand } as const;
@@ -19,11 +22,27 @@ const REFINE_ICONS = { env: Mountain, dialog: MessageSquareQuote, action: Hand }
 const TYPO = "mx-auto block w-full max-w-3xl whitespace-pre-wrap break-words pb-40 pt-4 font-serif leading-[2] tracking-wide";
 
 export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function LinkedEditor(
-  { text, onChange, lore, fontSize, readOnly, scrollRef, busy, onRefine }, ref,
+  { text, onChange, lore, fontSize, readOnly, scrollRef, busy, onRefine, onTab, onSlash }, ref,
 ) {
   const inner = useRef<HTMLTextAreaElement | null>(null);
   const [hover, setHover] = useState<{ entry: LoreEntry; x: number; y: number; below: boolean } | null>(null);
   const [sel, setSel] = useState<{ start: number; end: number; x: number; y: number } | null>(null);
+  const [slash, setSlash] = useState<{ x: number; y: number; value: string } | null>(null);
+  const measure = useRef<HTMLDivElement | null>(null);
+
+  const caretPoint = (el: HTMLTextAreaElement) => {
+    const m = measure.current;
+    if (!m) return { x: 0, y: 0 };
+    m.textContent = el.value.slice(0, el.selectionStart);
+    const mark = document.createElement("span");
+    mark.textContent = "\u200b";
+    m.appendChild(mark);
+    const r = mark.getBoundingClientRect();
+    return { x: r.left, y: r.bottom };
+  };
+
+  const closeSlash = () => { setSlash(null); requestAnimationFrame(() => inner.current?.focus()); };
+
   const segs = useMemo(() => linkSegments(text, lore), [text, lore]);
 
   useLayoutEffect(() => {
@@ -59,12 +78,29 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
           aria-label="正文"
           value={text}
           onChange={(e) => { onChange(e.target.value); setSel(null); }}
-          onKeyDown={() => setSel(null)}
+          onKeyDown={(e) => {
+            setSel(null);
+            if (e.nativeEvent.isComposing || readOnly) return;
+            if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+              e.preventDefault();
+              const pt = caretPoint(e.currentTarget);
+              setSlash({ ...pt, value: "" });
+            } else if (e.key === "Tab" && !e.shiftKey) {
+              e.preventDefault();
+              if (onTab()) return;
+              const el = e.currentTarget;
+              const a = el.selectionStart, b = el.selectionEnd;
+              const v = el.value.slice(0, a) + "\u3000\u3000" + el.value.slice(b);
+              onChange(v);
+              requestAnimationFrame(() => el.setSelectionRange(a + 2, a + 2));
+            }
+          }}
           readOnly={readOnly}
           placeholder="在此开始码字……"
           style={{ fontSize }}
           className={`${TYPO} resize-none overflow-hidden bg-transparent outline-hidden placeholder:text-muted-foreground`}
         />
+        <div ref={measure} aria-hidden className={`${TYPO} pointer-events-none invisible absolute inset-x-0 top-0`} style={{ fontSize }} />
         <div aria-hidden className={`${TYPO} pointer-events-none absolute inset-x-0 top-0 text-transparent`} style={{ fontSize }}>
           {segs.map((s) =>
             s.entry ? (
@@ -97,6 +133,34 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
         </div>
       </div>
       {hover && <LoreCard {...hover} />}
+      {slash && (
+        <form
+          role="dialog"
+          aria-label="原地导演指令"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = slash.value.trim();
+            if (!v) return;
+            setSlash(null);
+            onSlash(v);
+          }}
+          className="fixed z-50 flex w-96 items-center gap-2 rounded-lg border border-primary/60 bg-popover p-1.5 shadow-glow"
+          style={{ left: Math.max(8, Math.min(slash.x, window.innerWidth - 400)), top: Math.min(slash.y + 6, window.innerHeight - 140) }}
+        >
+          <Clapperboard className="ml-1 h-4 w-4 shrink-0 text-primary" />
+          <input
+            autoFocus
+            aria-label="斜杠导演指令"
+            value={slash.value}
+            onChange={(e) => setSlash({ ...slash, value: e.target.value })}
+            onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); closeSlash(); } }}
+            onBlur={() => setSlash(null)}
+            placeholder="导演指令，回车推演 · Esc 取消"
+            className="min-w-0 flex-1 bg-transparent py-1 text-sm outline-hidden placeholder:text-muted-foreground"
+          />
+          <kbd className="rounded bg-secondary px-1.5 text-[10px] text-muted-foreground">↵</kbd>
+        </form>
+      )}
       {sel && (
         <div
           role="toolbar"
