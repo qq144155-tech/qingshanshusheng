@@ -10,6 +10,7 @@ const Body = z.object({
   instruction: z.string().max(500).optional(),
   rules: z.array(z.string().max(200)).max(50).default([]),
   lore: z.string().max(4000).default(""),
+  memory: z.string().max(8000).default(""),
   style: z.enum(["fanqie", "qidian"]).default("qidian"),
   fight: z.object({ a: z.string().max(60), b: z.string().max(60), skill: z.string().max(100) }).optional(),
   byok: z.object({
@@ -36,7 +37,7 @@ export const Route = createFileRoute("/api/continue")({
         if (!parsed.success) return new Response("请求无效", { status: 400 });
         const d = parsed.data;
         const { streamResponse, GatewayError } = await import("@lovable.dev/ai-gateway");
-        const base = `${d.lore ? `世界观设定：\n${d.lore}\n\n` : ""}${d.rules.length ? `【锁定铁律——绝对不可违反，否则战力崩坏】：\n${d.rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n\n` : ""}`;
+        const base = `${d.memory ? `大纲与伏笔记忆：\n${d.memory}\n\n` : ""}${d.lore ? `世界观设定：\n${d.lore}\n\n` : ""}${d.rules.length ? `【锁定铁律——绝对不可违反，否则战力崩坏】：\n${d.rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n\n` : ""}`;
         let task: string;
         let input: string;
         if (d.task === "fight" && d.fight) {

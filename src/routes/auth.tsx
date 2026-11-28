@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 
 export const Route = createFileRoute("/auth")({
-  head: () => ({ meta: [{ title: "登录 · NovelCraft AI" }, { name: "description", content: "登录或注册 NovelCraft AI 作者账号" }] }),
+  head: () => ({ meta: [{ title: "登录作者账号 · NovelCraft AI" }, { name: "description", content: "注册或登录作者账号，安全保存笔名与小说稿件。" }, { property: "og:title", content: "登录作者账号 · NovelCraft AI" }, { property: "og:description", content: "注册或登录作者账号，安全保存笔名与小说稿件。" }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }, { name: "robots", content: "noindex" }] }),
   component: AuthPage,
 });
 

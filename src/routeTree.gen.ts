@@ -15,6 +15,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as ApiContinueRouteImport } from './routes/api/continue'
 import { Route as ApiHooksRouteImport } from './routes/api/hooks'
 import { Route as ApiRelationsRouteImport } from './routes/api/relations'
+import { Route as ApiPublicStudioRouteImport } from './routes/api/public/studio'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,6 +47,11 @@ const ApiRelationsRoute = ApiRelationsRouteImport.update({
   path: '/api/relations',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicStudioRoute = ApiPublicStudioRouteImport.update({
+  id: '/api/public/studio',
+  path: '/api/public/studio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -54,6 +60,7 @@ export interface FileRoutesByFullPath {
   '/api/continue': typeof ApiContinueRoute
   '/api/hooks': typeof ApiHooksRoute
   '/api/relations': typeof ApiRelationsRoute
+  '/api/public/studio': typeof ApiPublicStudioRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -62,6 +69,7 @@ export interface FileRoutesByTo {
   '/api/continue': typeof ApiContinueRoute
   '/api/hooks': typeof ApiHooksRoute
   '/api/relations': typeof ApiRelationsRoute
+  '/api/public/studio': typeof ApiPublicStudioRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -71,6 +79,7 @@ export interface FileRoutesById {
   '/api/continue': typeof ApiContinueRoute
   '/api/hooks': typeof ApiHooksRoute
   '/api/relations': typeof ApiRelationsRoute
+  '/api/public/studio': typeof ApiPublicStudioRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -81,6 +90,7 @@ export interface FileRouteTypes {
     | '/api/continue'
     | '/api/hooks'
     | '/api/relations'
+    | '/api/public/studio'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -89,6 +99,7 @@ export interface FileRouteTypes {
     | '/api/continue'
     | '/api/hooks'
     | '/api/relations'
+    | '/api/public/studio'
   id:
     | '__root__'
     | '/'
@@ -97,6 +108,7 @@ export interface FileRouteTypes {
     | '/api/continue'
     | '/api/hooks'
     | '/api/relations'
+    | '/api/public/studio'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -106,6 +118,7 @@ export interface RootRouteChildren {
   ApiContinueRoute: typeof ApiContinueRoute
   ApiHooksRoute: typeof ApiHooksRoute
   ApiRelationsRoute: typeof ApiRelationsRoute
+  ApiPublicStudioRoute: typeof ApiPublicStudioRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -152,6 +165,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiRelationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/studio': {
+      id: '/api/public/studio'
+      path: '/api/public/studio'
+      fullPath: '/api/public/studio'
+      preLoaderRoute: typeof ApiPublicStudioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -162,6 +182,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiContinueRoute: ApiContinueRoute,
   ApiHooksRoute: ApiHooksRoute,
   ApiRelationsRoute: ApiRelationsRoute,
+  ApiPublicStudioRoute: ApiPublicStudioRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

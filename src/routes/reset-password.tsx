@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/reset-password")({
-  head: () => ({ meta: [{ title: "重置密码 · NovelCraft AI" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({ meta: [{ title: "重置作者密码 · NovelCraft AI" }, { name: "description", content: "通过确认链接设置 NovelCraft AI 作者账号的新密码。" }, { property: "og:title", content: "重置作者密码 · NovelCraft AI" }, { property: "og:description", content: "通过确认链接设置 NovelCraft AI 作者账号的新密码。" }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }, { name: "robots", content: "noindex" }] }),
   component: ResetPage,
 });
 

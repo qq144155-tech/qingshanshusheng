@@ -4,7 +4,7 @@ import {
   Shield, Sparkles, Library, AlertTriangle, Menu, PanelRight, ShieldAlert, Download, Settings, Crown, Gem, Users, Columns2, Keyboard, ShieldCheck, Wand2, Zap, Loader2, Square, Check, MoreHorizontal, } from "lucide-react";
 import { toast } from "sonner";
 import {
-  BOOK_TITLE, DEFAULT_CHAPTER, VOLUMES, countWords, findChapter, readMinutes,
+  BOOK_TITLE, countWords, readMinutes,
 } from "@/lib/novel-data";
 import { EXAMPLE_LORE, checkViolations, lockedRules, type LoreEntry } from "@/lib/lore-data";
 import { LorePanel } from "./LorePanel";
@@ -24,6 +24,13 @@ import { RelationsPanel } from "./RelationsPanel";
 import { ABPanel, type AB } from "./ABPanel";
 import { DEFAULT_RELATIONS, clampAffinity, type Relations, type Status, STATUSES } from "@/lib/relations";
 import { STYLES, type RefineId, type StyleId } from "@/lib/craft-prompts";
+import { useWorkspace } from "@/hooks/use-workspace";
+import { activeVolumes, editChapter, formatNovel, memoryContext } from "@/lib/workspace";
+import { OutlinePanel } from "./OutlinePanel";
+import { StudioDialog } from "./StudioDialog";
+import { STUDIO_LABELS, type StudioTaskId } from "@/lib/studio";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 type Mode = "steady" | "danger" | "twist" | "director";
 const KEY = (id: string) => `novelcraft:chapter:${id}`;
@@ -35,9 +42,11 @@ const CARDS: { mode: Exclude<Mode, "director">; title: string; desc: string; ico
 ];
 
 export function Workbench() {
-  const [chapterId, setChapterId] = useState(DEFAULT_CHAPTER);
-  const [text, setText] = useState("");
-  const [loaded, setLoaded] = useState(false);
+  const ws = useWorkspace();
+  const { workspace, update, chapterId, setChapterId, text, setText, loaded, lore, setLore, found } = ws;
+  const volumes = activeVolumes(workspace);
+  const [studioTask, setStudioTask] = useState<StudioTaskId | null>(null);
+  const [formatBefore, setFormatBefore] = useState<{ id: string; text: string } | null>(null);
   const [fontSize, setFontSize] = useState(18);
   const [focus, setFocus] = useState(false);
   // Phone soft keyboard: follow the visual viewport so nothing hides behind the keyboard.
@@ -68,7 +77,7 @@ export function Workbench() {
     const st = localStorage.getItem("novelcraft:style");
     if (st && st in STYLES) setStyle(st as StyleId);
   }, []);
-  const [savedAt, setSavedAt] = useState<Date | null>(null);
+
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [leftTab, setLeftTab] = useState<"toc" | "lore" | "people">("toc");
@@ -119,20 +128,6 @@ export function Workbench() {
   useEffect(() => {
     if (relLoaded) localStorage.setItem("novelcraft:relations", JSON.stringify(rel));
   }, [rel, relLoaded]);
-  const [lore, setLore] = useState<LoreEntry[]>(EXAMPLE_LORE);
-  const [loreLoaded, setLoreLoaded] = useState(false);
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem("novelcraft:lore");
-      if (raw) setLore(JSON.parse(raw) as LoreEntry[]);
-    } catch { /* keep example */ }
-    setLoreLoaded(true);
-  }, []);
-  useEffect(() => {
-    if (loreLoaded) localStorage.setItem("novelcraft:lore", JSON.stringify(lore));
-  }, [lore, loreLoaded]);
-
   const loadExample = () => {
     const userAdded = lore.filter((l) => !EXAMPLE_LORE.some((x) => x.id === l.id));
     setLore([...EXAMPLE_LORE, ...userAdded]);
@@ -140,24 +135,10 @@ export function Workbench() {
   };
   const abortRef = useRef<AbortController | null>(null);
 
-  const found = findChapter(chapterId);
-
-  // Load chapter from local storage (client only).
   useEffect(() => {
-    const stored = localStorage.getItem(KEY(chapterId));
-    setText(stored ?? found?.chapter.initial ?? "");
-    setLoaded(true);
     const fs = Number(localStorage.getItem("novelcraft:fontSize"));
     if (fs >= 14 && fs <= 28) setFontSize(fs);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chapterId]);
-
-  // Real-time save.
-  useEffect(() => {
-    if (!loaded) return;
-    localStorage.setItem(KEY(chapterId), text);
-    setSavedAt(new Date());
-  }, [text, chapterId, loaded]);
+  }, []);
 
   useEffect(() => {
     localStorage.setItem("novelcraft:fontSize", String(fontSize));
@@ -181,7 +162,6 @@ export function Workbench() {
 
   const switchChapter = (id: string) => {
     if (busy) { toast.warning("AI 生成中，请先停止"); return; }
-    setLoaded(false);
     setChapterId(id);
     setLeftOpen(false);
     setHits(null);
@@ -215,7 +195,8 @@ export function Workbench() {
   };
 
   const ctxPayload = () => ({
-    context: areaRef.current?.value ?? "",
+    context: (areaRef.current?.value ?? text).slice(-20000),
+    memory: memoryContext(workspace),
     rules: lockedRules(lore).map((l) => l.rule),
     lore: lore.map((l) => `${l.name}${l.realm ? `（${l.realm}）` : ""}：${l.desc}`).join("\n").slice(0, 4000),
     style,
@@ -330,7 +311,7 @@ export function Workbench() {
           if (!l.from || !l.to || l.from === l.to) continue;
           const i = links.findIndex((x) => x.from === l.from && x.to === l.to);
           const next = { from: l.from, to: l.to, affinity: clampAffinity(l.affinity), note: l.note };
-          if (i >= 0) links[i] = { ...links[i]!, ...next };
+          if (i >= 0) links[i] = { ...links[i], ...next };
           else links.push({ id: `l${Date.now()}${links.length}`, ...next });
         }
         return { statuses, links };
@@ -352,7 +333,7 @@ export function Workbench() {
     const ok = abMode ? await runAB(extra) : await streamInto(mode, extra, appendRender(base));
     if (ok && mode === "director" && override === undefined) setInstruction("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, instruction, lore, style, text, abMode]);
+  }, [busy, instruction, lore, style, text, abMode, workspace, byok]);
 
   const runRef = useRef(run);
   runRef.current = run;
@@ -451,7 +432,7 @@ export function Workbench() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
 
-  const chapterBody = (id: string, initial: string) => (id === chapterId ? text : localStorage.getItem(KEY(id)) ?? initial);
+  const chapterBody = (id: string, initial: string) => (id === chapterId ? text : workspace.volumes.flatMap(v => v.chapters).find(c => c.id === id)?.body ?? initial);
   const doExport = (scope: "chapter" | "volume", fmt: "txt" | "md") => {
     const vol = found?.volume;
     if (!vol || !found) return;
@@ -486,32 +467,9 @@ export function Workbench() {
               <button role="tab" aria-selected={leftTab === "people"} onClick={() => setLeftTab("people")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "people" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><Users className="h-3.5 w-3.5" />人物</button>
             </div>
             {leftTab === "people" && <RelationsPanel characters={lore.filter((l) => l.category === "character").map((l) => l.name)} rel={rel} onChange={setRel} onAnalyze={() => void analyzeRelations()} busy={busy} />}
-            {leftTab === "lore" && <LorePanel lore={lore} onChange={setLore} onLoadExample={loadExample} />}
-            {leftTab === "toc" && VOLUMES.map((v) => (
-              <div key={v.id} className="mb-1">
-                <button
-                  onClick={() => setOpen((o) => ({ ...o, [v.id]: !o[v.id] }))}
-                  className="flex w-full items-center gap-1 rounded-md px-2 py-1.5 text-left text-sm font-medium hover:bg-secondary"
-                >
-                  {open[v.id] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                  {v.title}
-                </button>
-                {open[v.id] && (
-                  <ul className="ml-4 border-l border-border pl-2">
-                    {v.chapters.map((c) => (
-                      <li key={c.id}>
-                        <button
-                          onClick={() => switchChapter(c.id)}
-                          className={`w-full truncate rounded-md px-2 py-1.5 text-left text-sm transition-colors ${c.id === chapterId ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-secondary hover:text-foreground"}`}
-                        >
-                          {c.title}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
+            {leftTab === "lore" && <><div className="mb-3 grid grid-cols-2 gap-2"><Button size="sm" variant="outline" disabled={!!busy || !loaded} onClick={() => { setLeftOpen(false); setStudioTask("lore-audit"); }}><Sparkles />逻辑自检</Button><Button size="sm" variant="outline" disabled={!!busy || !loaded} onClick={() => { setLeftOpen(false); setStudioTask("worldbuild"); }}><Plus />沙盘拓建</Button></div><LorePanel lore={lore} onChange={setLore} onLoadExample={loadExample} /></>}
+            {leftTab === "toc" && <OutlinePanel workspace={workspace} update={update} selected={chapterId} onSelect={switchChapter} onOutline={() => { setLeftOpen(false); setStudioTask("outline"); }} disabled={!!busy || !loaded} />}
+
     </>
   );
   const rightPanel = (
@@ -532,7 +490,7 @@ export function Workbench() {
               <p className="mt-1.5 text-xs text-foreground">
                 {violations.length
                   ? `检测到 ${violations.length} 处战力越级！`
-                  : `已锁定 ${rules.length} 条境界规则，未检测到战力越级`}
+                  : `已锁定 ${rules.length} 条规则，关键词自测未命中违规`}
               </p>
               {violations.map((v) => (
                 <p key={v.entry.id} className="mt-1 text-xs text-muted-foreground">“{v.phrase}” 违反铁律：{v.entry.rule}</p>
@@ -566,6 +524,7 @@ export function Workbench() {
             </div>
             {abMode && <ABPanel ab={ab} busy={busy} onAdopt={(t, l) => void adoptText(t, l)} onFuse={() => void runFuse()} />}
             {busy && <p className="mt-4 flex items-center gap-2 text-xs text-primary"><Loader2 className="h-3.5 w-3.5 animate-spin" />AI 生成中……</p>}
+            <details className="my-4 border-y border-border py-3" open><summary className="cursor-pointer text-sm font-semibold">审查与灵感</summary><div className="mt-3 grid grid-cols-2 gap-2">{(["logic", "reader", "names", "outline"] as StudioTaskId[]).map(t => <Button key={t} variant="outline" size="sm" className="min-w-0 px-2 text-xs" disabled={!!busy || !loaded} onClick={() => { setRightOpen(false); setStudioTask(t); }}><Sparkles />{STUDIO_LABELS[t]}</Button>)}</div></details>
             <CraftTools
               busy={busy}
               lore={lore}
@@ -596,7 +555,7 @@ export function Workbench() {
             onChange={(e) => switchChapter(e.target.value)}
             className="hidden max-w-48 rounded-md border border-input bg-secondary px-2 py-1 text-sm outline-hidden focus:ring-2 focus:ring-ring md:block"
           >
-            {VOLUMES.map((v) => (
+            {volumes.map((v) => (
               <optgroup key={v.id} label={v.title}>
                 {v.chapters.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
               </optgroup>
@@ -609,7 +568,7 @@ export function Workbench() {
           <div className="hidden items-center gap-3 text-sm text-muted-foreground 2xl:flex">
             <span className="flex items-center gap-1.5"><FileText className="h-4 w-4" /><b data-testid="word-count" className="text-foreground tabular-nums">{words.toLocaleString()}</b> 字</span>
             <span className="flex items-center gap-1.5"><Clock className="h-4 w-4" />约 {readMinutes(words)} 分钟</span>
-            {savedAt && <span className="flex items-center gap-1 text-xs"><Check className="h-3.5 w-3.5 text-primary" />已本地保存</span>}
+            
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
             <button onClick={runCompliance} aria-label="合规自测" className="hidden sm:flex items-center gap-1 rounded-md border border-warn/40 p-1.5 text-xs text-warn hover:bg-warn/10 md:px-2.5"><ShieldAlert className="h-4 w-4" /><span className="hidden md:inline">合规自测</span></button>
@@ -654,6 +613,7 @@ export function Workbench() {
         </header>
       )}
       {!focus && !kb && <PacingWave text={text} />}
+      {!focus && <div className="flex h-6 shrink-0 items-center justify-between border-b border-border bg-panel px-3 text-[10px] text-muted-foreground"><span className="min-w-0 truncate" role="status">{ws.status}</span><Button size="sm" variant="ghost" className="h-5 px-1 text-[10px]" onClick={() => void ws.retry()}>核对同步</Button></div>}
 
       <div className="flex min-h-0 flex-1">
         {/* Outline */}
@@ -669,21 +629,28 @@ export function Workbench() {
           onFocusCapture={(e) => { if (e.target instanceof HTMLTextAreaElement && window.matchMedia("(max-width: 639px)").matches) setTyping(true); }}
           onBlurCapture={(e) => { if (e.target instanceof HTMLTextAreaElement) setTyping(false); }}
         >
-          <div className={`items-center justify-end gap-1 px-3 pt-1 sm:px-6 sm:pt-3 ${kb ? "hidden" : "flex"}`}>
+          {!focus && !kb && found && <details className="mx-3 mt-2 border-b border-border pb-2 sm:mx-6"><summary className="cursor-pointer truncate text-xs text-muted-foreground">{found.chapter.title} · 本章任务与细纲备忘</summary><textarea aria-label="本章细纲" className="mt-2 max-h-28 min-h-16 w-full resize-y rounded-md border border-input bg-panel p-2 text-sm outline-hidden focus:border-primary" value={found.chapter.outline} disabled={!!busy || !loaded} onChange={e => update(w => editChapter(w, chapterId, { outline: e.target.value }))} /></details>}
+          {focus && <div className="flex h-10 shrink-0 items-center justify-end gap-3 px-4 text-xs text-muted-foreground"><span>{words} 字</span><Button variant="ghost" size="icon" aria-label="退出禅模式" title="退出禅模式" onClick={() => void toggleFocus()}><Minimize2 /></Button></div>}
+          <div className={`items-center justify-end gap-1 px-3 pt-1 sm:px-6 sm:pt-3 ${kb || focus ? "hidden" : "flex"}`}>
             <button aria-label="减小字号" onClick={() => setFontSize((s) => Math.max(14, s - 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Minus className="h-4 w-4" /></button>
             <span className="w-12 text-center text-xs tabular-nums text-muted-foreground">{fontSize}px</span>
             <button aria-label="增大字号" onClick={() => setFontSize((s) => Math.min(28, s + 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Plus className="h-4 w-4" /></button>
+            <Button variant="ghost" size="icon" aria-label="一键标准排版" title="一键标准排版" disabled={!!busy || !loaded || !text.trim()} onClick={() => { setFormatBefore({ id: chapterId, text }); setText(formatNovel(text)); toast.success("已标准排版，可撤销"); }}><Wand2 /></Button>
+            {formatBefore?.id === chapterId && <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => { setText(formatBefore.text); setFormatBefore(null); }}>撤销排版</Button>}
+            <Button variant="ghost" size="icon" aria-label="复制发布格式" title="复制发布格式" disabled={!!busy || !text.trim()} onClick={() => void navigator.clipboard.writeText(formatNovel(text)).then(() => toast.success("已复制发布格式")).catch(() => toast.error("复制失败，请使用 TXT 导出"))}><Download /></Button>
             <button onClick={toggleFocus} className="ml-2 flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs hover:border-primary hover:text-primary">
-              {focus ? <><Minimize2 className="h-3.5 w-3.5" />退出专注</> : <><Maximize2 className="h-3.5 w-3.5" />专注模式</>}
+              {focus ? <><Minimize2 className="h-3.5 w-3.5" />退出专注</> : <><Maximize2 className="h-3.5 w-3.5" /><span className="sm:hidden">禅模式</span><span className="hidden sm:inline">专注模式</span></>}
             </button>
           </div>
           <div className="min-h-0 flex-1">
-            <LinkedEditor ref={areaRef} scrollRef={scrollRef} text={text} onChange={setText} lore={lore} fontSize={fontSize} readOnly={!!busy} busy={busy} onRefine={(k, a, b) => void runRefine(k, a, b)} onTab={adoptCurrent} onSlash={(v) => void run("director", v)} hits={hits} />
+            {!loaded && <p className="px-4 py-3 text-xs text-muted-foreground">正在核对稿件…</p>}
+            {!found && loaded && <div className="p-6 text-sm text-muted-foreground">暂无章节<Button className="ml-3" size="sm" onClick={() => { setLeftTab("toc"); setLeftOpen(true); }}>新建章节</Button></div>}
+            <LinkedEditor zen={focus} ref={areaRef} scrollRef={scrollRef} text={text} onChange={setText} lore={focus ? [] : lore} fontSize={fontSize} readOnly={!!busy || !loaded || !found} busy={busy} onRefine={(k, a, b) => void runRefine(k, a, b)} onTab={adoptCurrent} onSlash={(v) => void run("director", v)} hits={focus ? null : hits} />
           </div>
           {hits && <CompliancePanel hits={hits} text={text} onReplace={(h) => replaceHits([h])} onReplaceAll={() => replaceHits(hits)} onClose={() => setHits(null)} onJump={jumpTo} />}
 
           {/* Director bar */}
-          <div className="pointer-events-none flex shrink-0 justify-center border-t border-border bg-background px-2 py-1.5 sm:absolute sm:inset-x-0 sm:bottom-5 sm:border-0 sm:bg-transparent sm:px-6 sm:py-0">
+          {!focus && <div className="pointer-events-none flex shrink-0 justify-center border-t border-border bg-background px-2 py-1.5 sm:absolute sm:inset-x-0 sm:bottom-5 sm:border-0 sm:bg-transparent sm:px-6 sm:py-0">
             <form
               onSubmit={(e) => { e.preventDefault(); void run("director"); }}
               className="pointer-events-auto flex w-full max-w-3xl items-center gap-2 rounded-xl border border-border bg-panel/95 p-1.5 backdrop-blur-md sm:p-2 sm:shadow-glow"
@@ -707,13 +674,13 @@ export function Workbench() {
                 </button>
               )}
             </form>
-          </div>
-          <div className="pointer-events-none absolute inset-x-0 bottom-0.5 hidden justify-center gap-3 lg:flex text-[10px] text-muted-foreground/60" data-testid="hotkey-hints">
+          </div>}
+          {!focus && <div className="pointer-events-none absolute inset-x-0 bottom-0.5 hidden justify-center gap-3 lg:flex text-[10px] text-muted-foreground/60" data-testid="hotkey-hints">
             <Keyboard className="h-3 w-3" />
             <span><kbd className="font-sans">/</kbd> 原地导演指令</span>
             <span><kbd className="font-sans">Tab</kbd> 采纳 AI 建议</span>
             <span><kbd className="font-sans">Alt+1/2/3</kbd> 选定走向卡片</span>
-          </div>
+          </div>}
         </main>
 
         {/* AI panel */}
@@ -735,6 +702,8 @@ export function Workbench() {
           {rightPanel}
         </SheetContent>
       </Sheet>
+      <StudioDialog task={studioTask} onClose={() => setStudioTask(null)} workspace={workspace} update={update} style={style} canGenerate={() => { if (quotaRef.current > 0) return true; toast.error("内置 AI 额度已用完"); setPricingOpen(true); return false; }} onSpend={spendBuiltin} onBusy={b => setBusy(b ? "studio" : null)} onJump={evidence => { const i = text.indexOf(evidence); if (i < 0) { toast.warning("原文已变化，请重新审查"); return; } requestAnimationFrame(() => { areaRef.current?.focus(); areaRef.current?.setSelectionRange(i, i + evidence.length); }); }} />
+      <Dialog open={!!ws.conflict}><DialogContent className="w-[calc(100%-1.5rem)] rounded-lg"><DialogTitle>发现另一台设备的新版本</DialogTitle><DialogDescription>两边稿件都保留在本机备份中，不会自动覆盖；选择合并会把本机稿件作为新分卷导入。</DialogDescription><Button variant="outline" onClick={() => downloadText(JSON.stringify(workspace, null, 2), "NovelCraft-本机稿件备份.json", "application/json")}><Download />先下载本机备份</Button><div className="flex flex-wrap gap-2"><Button onClick={() => ws.resolveConflict("merge")}>保留两版并合并</Button><Button variant="outline" onClick={() => ws.resolveConflict("cloud")}>采用云端版本</Button><Button variant="outline" onClick={() => ws.resolveConflict("local")}>采用本机版本</Button></div></DialogContent></Dialog>
       <PricingDialog open={pricingOpen} onOpenChange={setPricingOpen} quota={quota} />
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} value={byok} onSave={(b) => { setByok(b); localStorage.setItem("novelcraft:byok", JSON.stringify(b)); }} />
     </div>

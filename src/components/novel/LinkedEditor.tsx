@@ -5,6 +5,7 @@ import { CATEGORIES, linkSegments, type LoreEntry, type Segment } from "@/lib/lo
 import type { Hit } from "@/lib/compliance";
 
 type Props = {
+  zen: boolean;
   text: string;
   onChange: (t: string) => void;
   lore: LoreEntry[];
@@ -25,7 +26,7 @@ const REFINE_ICONS = { env: Mountain, dialog: MessageSquareQuote, action: Hand }
 const TYPO = "mx-auto block w-full max-w-3xl whitespace-pre-wrap break-words pb-10 pt-3 sm:pb-40 sm:pt-4 font-serif leading-[2] tracking-wide";
 
 export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function LinkedEditor(
-  { text, onChange, lore, fontSize, readOnly, scrollRef, busy, onRefine, onTab, onSlash, hits }, ref,
+  { zen, text, onChange, lore, fontSize, readOnly, scrollRef, busy, onRefine, onTab, onSlash, hits }, ref,
 ) {
   const inner = useRef<HTMLTextAreaElement | null>(null);
   const [hover, setHover] = useState<{ entry: LoreEntry; x: number; y: number; below: boolean } | null>(null);
@@ -114,6 +115,7 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
       <div
         className="relative"
         onMouseUp={(e) => {
+          if (zen) return;
           const x = e.clientX, y = e.clientY;
           requestAnimationFrame(() => {
             const el = inner.current;
@@ -132,7 +134,7 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
           onFocus={revealCaret}
           onClick={revealCaret}
           onSelect={(e) => {
-            if (!window.matchMedia("(pointer: coarse)").matches) return;
+            if (zen || !window.matchMedia("(pointer: coarse)").matches) return;
             const el = e.currentTarget;
             const { selectionStart: a, selectionEnd: b } = el;
             if (b - a >= 2 && el.value.slice(a, b).trim()) setSel({ start: a, end: b, x: window.innerWidth / 2, y: window.innerHeight - 96 });
@@ -140,7 +142,7 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
           onKeyDown={(e) => {
             setSel(null);
             if (e.nativeEvent.isComposing || readOnly) return;
-            if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            if (!zen && e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
               e.preventDefault();
               const pt = caretPoint(e.currentTarget);
               setSlash({ ...pt, value: "" });
@@ -167,7 +169,7 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
                 key={s.offset}
                 data-testid="compliance-hit"
                 className="pointer-events-auto cursor-help rounded-sm bg-warn/45 text-transparent"
-                onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHitTip({ hit: s.hit!, x: r.left + r.width / 2, y: r.top - 8 }); }}
+                onMouseEnter={(e) => { const r = e.currentTarget.getBoundingClientRect(); if (s.hit) setHitTip({ hit: s.hit, x: r.left + r.width / 2, y: r.top - 8 }); }}
                 onMouseLeave={() => setHitTip(null)}
               >{s.text}</mark>
             ) : <span key={s.offset}>{s.text}</span>,
@@ -180,7 +182,7 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
                 onMouseEnter={(e) => {
                   const r = e.currentTarget.getBoundingClientRect();
                   const below = r.top < 260;
-                  setHover({ entry: s.entry!, x: r.left + r.width / 2, y: below ? r.bottom + 8 : r.top - 8, below });
+                  if (s.entry) setHover({ entry: s.entry, x: r.left + r.width / 2, y: below ? r.bottom + 8 : r.top - 8, below });
                 }}
                 onMouseLeave={() => setHover(null)}
                 onMouseDown={(e) => {
@@ -218,7 +220,7 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
             setSlash(null);
             onSlash(v);
           }}
-          className="fixed z-50 flex w-96 items-center gap-2 rounded-lg border border-primary/60 bg-popover p-1.5 shadow-glow"
+          className="fixed z-50 flex w-[min(24rem,calc(100vw-1rem))] items-center gap-2 rounded-lg border border-primary/60 bg-popover p-1.5 shadow-glow"
           style={{ left: Math.max(8, Math.min(slash.x, window.innerWidth - 400)), top: Math.min(slash.y + 6, window.innerHeight - 140) }}
         >
           <Clapperboard className="ml-1 h-4 w-4 shrink-0 text-primary" />
@@ -235,7 +237,7 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
           <kbd className="rounded bg-secondary px-1.5 text-[10px] text-muted-foreground">↵</kbd>
         </form>
       )}
-      {sel && (
+      {!zen && sel && (
         <div
           role="toolbar"
           aria-label="局部精修"

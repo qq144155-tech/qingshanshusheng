@@ -4,6 +4,8 @@ import { ANTI_AI, HOOK_TYPES, STYLES } from "@/lib/craft-prompts";
 
 const Body = z.object({
   context: z.string().min(1).max(20000),
+  memory: z.string().max(8000).default(""),
+  lore: z.string().max(4000).default(""),
   rules: z.array(z.string().max(200)).max(50).default([]),
   style: z.enum(["fanqie", "qidian"]).default("qidian"),
 });
@@ -20,7 +22,7 @@ export const Route = createFileRoute("/api/hooks")({
           const res = await generateResponse({
             model: "openai/gpt-6-astra",
             instructions: `你是网文追读率专家。${STYLES[d.style].prompt}${ANTI_AI}`,
-            input: `${d.rules.length ? `铁律（不可违反）：${d.rules.join("；")}\n\n` : ""}当前章节结尾：\n${d.context.slice(-2000)}\n\n请为本章写 3 种“卡点断章”结尾段落，用来替换最后一段，类型依次为：${HOOK_TYPES.join("、")}。每段120-200字，最后一句必须停在悬念最高点，让读者忍不住点下一章。`,
+            input: `${d.memory}\n${d.lore}\n${d.rules.length ? `铁律（不可违反）：${d.rules.join("；")}\n\n` : ""}当前章节结尾：\n${d.context.slice(-2000)}\n\n请为本章写 3 种“卡点断章”结尾段落，用来替换最后一段，类型依次为：${HOOK_TYPES.join("、")}。每段120-200字，最后一句必须停在悬念最高点，让读者忍不住点下一章。`,
             text: {
               format: {
                 type: "json_schema",

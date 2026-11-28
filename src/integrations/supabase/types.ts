@@ -14,6 +14,27 @@ export type Database = {
   }
   public: {
     Tables: {
+      novel_workspaces: {
+        Row: {
+          payload: Json
+          revision: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          payload?: Json
+          revision?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          payload?: Json
+          revision?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string
