@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, Pencil, Trash2, RotateCcw, Sparkles, Check, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { trashChapter, editChapter, type Workspace } from '@/lib/workspace';
+import { trashChapter, editChapter, nextChapterNumber, type Workspace } from '@/lib/workspace';
 import type { Dispatch, SetStateAction } from 'react';
 const field = 'w-full rounded-md border border-input bg-background p-2 text-sm outline-hidden focus:border-primary';
 type Props = { workspace: Workspace; update: Dispatch<SetStateAction<Workspace>>; selected: string; onSelect: (id: string) => void; onOutline: () => void; disabled: boolean };
@@ -13,7 +13,7 @@ export function OutlinePanel({ workspace: w, update, selected, onSelect, onOutli
   const saveName = () => { if (!rename || !rename.value.trim()) return; update(s => rename.volume ? { ...s, volumes: s.volumes.map(v => v.id === rename.id ? { ...v, title: rename.value.trim() } : v) } : editChapter(s, rename.id, { title: rename.value.trim() })); setRename(null); };
   const addChapter = (volumeId: string) => {
     const id = crypto.randomUUID();
-    const number = w.volumes.reduce((n, v) => n + v.chapters.length, 0) + 1;
+    const number = nextChapterNumber(w);
     update(s => ({ ...s, chapterId: id, volumes: s.volumes.map(v => v.id === volumeId ? { ...v, chapters: [...v.chapters, { id, title: `第${number}章：新章节`, body: '', initial: '', outline: '', deletedAt: null }] } : v) }));
     onSelect(id);
   };

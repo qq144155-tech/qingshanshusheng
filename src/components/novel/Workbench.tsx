@@ -53,6 +53,7 @@ export function Workbench() {
   const [vh, setVh] = useState<number | null>(null);
   const [kbOpen, setKb] = useState(false);
   const [typing, setTyping] = useState(false);
+  const [outlineEditing, setOutlineEditing] = useState(false);
   const kb = kbOpen || typing;
   useEffect(() => {
     const vv = window.visualViewport;
@@ -70,6 +71,7 @@ export function Workbench() {
   const [open, setOpen] = useState<Record<string, boolean>>({ v1: true, v2: false });
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => { ws.setSyncPaused(!!busy); if (!busy) void ws.retry(); }, [busy, ws.setSyncPaused, ws.retry]);
   const [style, setStyle] = useState<StyleId>("qidian");
   const [hooks, setHooks] = useState<Hook[]>([]);
 
@@ -134,6 +136,11 @@ export function Workbench() {
     toast.success("已载入青云大陆示例世界观");
   };
   const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    abortRef.current?.abort();
+    setStudioTask(null); setHooks([]); setAb({ a: "", b: "", fused: "" });
+    setHits(null); setFormatBefore(null); setBusy(null);
+  }, [ws.owner]);
 
   useEffect(() => {
     const fs = Number(localStorage.getItem("novelcraft:fontSize"));
@@ -311,7 +318,8 @@ export function Workbench() {
           if (!l.from || !l.to || l.from === l.to) continue;
           const i = links.findIndex((x) => x.from === l.from && x.to === l.to);
           const next = { from: l.from, to: l.to, affinity: clampAffinity(l.affinity), note: l.note };
-          if (i >= 0) links[i] = { ...links[i], ...next };
+          const previous = links[i];
+          if (previous) links[i] = { ...previous, ...next };
           else links.push({ id: `l${Date.now()}${links.length}`, ...next });
         }
         return { statuses, links };
@@ -591,6 +599,10 @@ export function Workbench() {
                 <DropdownMenuItem onSelect={runCompliance}><ShieldAlert className="h-4 w-4 text-warn" />合规自测</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setSettingsOpen(true)}><Settings className="h-4 w-4" />系统设置</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setPricingOpen(true)}><Crown className="h-4 w-4 text-warn" />升级 VIP</DropdownMenuItem>
+                <DropdownMenuItem disabled={!!busy || !text.trim()} onSelect={() => { setFormatBefore({ id: chapterId, text }); setText(formatNovel(text)); toast.success("已标准排版，可撤销"); }}><Wand2 className="h-4 w-4" />一键标准排版</DropdownMenuItem>
+                <DropdownMenuItem disabled={!formatBefore || formatBefore.id !== chapterId || !!busy} onSelect={() => { if (formatBefore?.id === chapterId) { setText(formatBefore.text); setFormatBefore(null); } }}>撤销排版</DropdownMenuItem>
+                <DropdownMenuItem disabled={!text.trim()} onSelect={() => void navigator.clipboard.writeText(formatNovel(text)).then(() => toast.success("已复制发布格式")).catch(() => toast.error("复制失败，请导出 TXT"))}>复制发布格式</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void toggleFocus()}><Maximize2 className="h-4 w-4" />进入禅模式</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuLabel className="text-xs">导出</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => doExport("chapter", "txt")}>导出本章 .TXT</DropdownMenuItem>
@@ -626,18 +638,18 @@ export function Workbench() {
         {/* Editor */}
         <main
           className="relative flex min-w-0 flex-1 flex-col"
-          onFocusCapture={(e) => { if (e.target instanceof HTMLTextAreaElement && window.matchMedia("(max-width: 639px)").matches) setTyping(true); }}
-          onBlurCapture={(e) => { if (e.target instanceof HTMLTextAreaElement) setTyping(false); }}
+          onFocusCapture={(e) => { if (e.target === areaRef.current && window.matchMedia("(max-width: 639px)").matches) setTyping(true); if (e.target instanceof HTMLTextAreaElement && e.target.getAttribute("aria-label") === "本章细纲") setOutlineEditing(true); }}
+          onBlurCapture={(e) => { if (e.target === areaRef.current) setTyping(false); if (e.target instanceof HTMLTextAreaElement && e.target.getAttribute("aria-label") === "本章细纲") setOutlineEditing(false); }}
         >
-          {!focus && !kb && found && <details className="mx-3 mt-2 border-b border-border pb-2 sm:mx-6"><summary className="cursor-pointer truncate text-xs text-muted-foreground">{found.chapter.title} · 本章任务与细纲备忘</summary><textarea aria-label="本章细纲" className="mt-2 max-h-28 min-h-16 w-full resize-y rounded-md border border-input bg-panel p-2 text-sm outline-hidden focus:border-primary" value={found.chapter.outline} disabled={!!busy || !loaded} onChange={e => update(w => editChapter(w, chapterId, { outline: e.target.value }))} /></details>}
+          {!focus && (!kb || outlineEditing) && found && <details className="mx-3 mt-2 border-b border-border pb-2 sm:mx-6"><summary className="cursor-pointer truncate text-xs text-muted-foreground">{found.chapter.title} · 本章任务与细纲备忘</summary><textarea aria-label="本章细纲" className="mt-2 max-h-28 min-h-16 w-full resize-y rounded-md border border-input bg-panel p-2 text-sm outline-hidden focus:border-primary" value={found.chapter.outline} disabled={!!busy || !loaded} onChange={e => update(w => editChapter(w, chapterId, { outline: e.target.value }))} /></details>}
           {focus && <div className="flex h-10 shrink-0 items-center justify-end gap-3 px-4 text-xs text-muted-foreground"><span>{words} 字</span><Button variant="ghost" size="icon" aria-label="退出禅模式" title="退出禅模式" onClick={() => void toggleFocus()}><Minimize2 /></Button></div>}
-          <div className={`items-center justify-end gap-1 px-3 pt-1 sm:px-6 sm:pt-3 ${kb || focus ? "hidden" : "flex"}`}>
+          <div className={`flex-wrap items-center justify-end gap-1 px-3 pt-1 sm:px-6 sm:pt-3 ${kb || focus ? "hidden" : "flex"}`}>
             <button aria-label="减小字号" onClick={() => setFontSize((s) => Math.max(14, s - 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Minus className="h-4 w-4" /></button>
             <span className="w-12 text-center text-xs tabular-nums text-muted-foreground">{fontSize}px</span>
             <button aria-label="增大字号" onClick={() => setFontSize((s) => Math.min(28, s + 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Plus className="h-4 w-4" /></button>
-            <Button variant="ghost" size="icon" aria-label="一键标准排版" title="一键标准排版" disabled={!!busy || !loaded || !text.trim()} onClick={() => { setFormatBefore({ id: chapterId, text }); setText(formatNovel(text)); toast.success("已标准排版，可撤销"); }}><Wand2 /></Button>
-            {formatBefore?.id === chapterId && <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => { setText(formatBefore.text); setFormatBefore(null); }}>撤销排版</Button>}
-            <Button variant="ghost" size="icon" aria-label="复制发布格式" title="复制发布格式" disabled={!!busy || !text.trim()} onClick={() => void navigator.clipboard.writeText(formatNovel(text)).then(() => toast.success("已复制发布格式")).catch(() => toast.error("复制失败，请使用 TXT 导出"))}><Download /></Button>
+            <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label="一键标准排版" title="一键标准排版" disabled={!!busy || !loaded || !text.trim()} onClick={() => { setFormatBefore({ id: chapterId, text }); setText(formatNovel(text)); toast.success("已标准排版，可撤销"); }}><Wand2 /></Button>
+            {formatBefore?.id === chapterId && <Button variant="ghost" size="sm" className="hidden sm:inline-flex" disabled={!!busy} onClick={() => { setText(formatBefore.text); setFormatBefore(null); }}>撤销排版</Button>}
+            <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label="复制发布格式" title="复制发布格式" disabled={!!busy || !text.trim()} onClick={() => void navigator.clipboard.writeText(formatNovel(text)).then(() => toast.success("已复制发布格式")).catch(() => toast.error("复制失败，请使用 TXT 导出"))}><Download /></Button>
             <button onClick={toggleFocus} className="ml-2 flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs hover:border-primary hover:text-primary">
               {focus ? <><Minimize2 className="h-3.5 w-3.5" />退出专注</> : <><Maximize2 className="h-3.5 w-3.5" /><span className="sm:hidden">禅模式</span><span className="hidden sm:inline">专注模式</span></>}
             </button>
@@ -647,7 +659,7 @@ export function Workbench() {
             {!found && loaded && <div className="p-6 text-sm text-muted-foreground">暂无章节<Button className="ml-3" size="sm" onClick={() => { setLeftTab("toc"); setLeftOpen(true); }}>新建章节</Button></div>}
             <LinkedEditor zen={focus} ref={areaRef} scrollRef={scrollRef} text={text} onChange={setText} lore={focus ? [] : lore} fontSize={fontSize} readOnly={!!busy || !loaded || !found} busy={busy} onRefine={(k, a, b) => void runRefine(k, a, b)} onTab={adoptCurrent} onSlash={(v) => void run("director", v)} hits={focus ? null : hits} />
           </div>
-          {hits && <CompliancePanel hits={hits} text={text} onReplace={(h) => replaceHits([h])} onReplaceAll={() => replaceHits(hits)} onClose={() => setHits(null)} onJump={jumpTo} />}
+          {!focus && hits && <CompliancePanel hits={hits} text={text} onReplace={(h) => replaceHits([h])} onReplaceAll={() => replaceHits(hits)} onClose={() => setHits(null)} onJump={jumpTo} />}
 
           {/* Director bar */}
           {!focus && <div className="pointer-events-none flex shrink-0 justify-center border-t border-border bg-background px-2 py-1.5 sm:absolute sm:inset-x-0 sm:bottom-5 sm:border-0 sm:bg-transparent sm:px-6 sm:py-0">
@@ -703,7 +715,7 @@ export function Workbench() {
         </SheetContent>
       </Sheet>
       <StudioDialog task={studioTask} onClose={() => setStudioTask(null)} workspace={workspace} update={update} style={style} canGenerate={() => { if (quotaRef.current > 0) return true; toast.error("内置 AI 额度已用完"); setPricingOpen(true); return false; }} onSpend={spendBuiltin} onBusy={b => setBusy(b ? "studio" : null)} onJump={evidence => { const i = text.indexOf(evidence); if (i < 0) { toast.warning("原文已变化，请重新审查"); return; } requestAnimationFrame(() => { areaRef.current?.focus(); areaRef.current?.setSelectionRange(i, i + evidence.length); }); }} />
-      <Dialog open={!!ws.conflict}><DialogContent className="w-[calc(100%-1.5rem)] rounded-lg"><DialogTitle>发现另一台设备的新版本</DialogTitle><DialogDescription>两边稿件都保留在本机备份中，不会自动覆盖；选择合并会把本机稿件作为新分卷导入。</DialogDescription><Button variant="outline" onClick={() => downloadText(JSON.stringify(workspace, null, 2), "NovelCraft-本机稿件备份.json", "application/json")}><Download />先下载本机备份</Button><div className="flex flex-wrap gap-2"><Button onClick={() => ws.resolveConflict("merge")}>保留两版并合并</Button><Button variant="outline" onClick={() => ws.resolveConflict("cloud")}>采用云端版本</Button><Button variant="outline" onClick={() => ws.resolveConflict("local")}>采用本机版本</Button></div></DialogContent></Dialog>
+      <Dialog open={!!ws.conflict}><DialogContent className="w-[calc(100%-1.5rem)] rounded-lg [&>button:last-child]:hidden"><DialogTitle>发现另一台设备的新版本</DialogTitle><DialogDescription>不会自动覆盖；选择后会保留两版的本机备份，合并会把本机稿件作为新分卷导入。</DialogDescription><Button variant="outline" onClick={() => downloadText(JSON.stringify(workspace, null, 2), "NovelCraft-本机稿件备份.json", "application/json")}><Download />先下载本机备份</Button><div className="flex flex-wrap gap-2"><Button onClick={() => ws.resolveConflict("merge")}>保留两版并合并</Button><Button variant="outline" onClick={() => ws.resolveConflict("cloud")}>采用云端版本</Button><Button variant="outline" onClick={() => ws.resolveConflict("local")}>采用本机版本</Button></div></DialogContent></Dialog>
       <PricingDialog open={pricingOpen} onOpenChange={setPricingOpen} quota={quota} />
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} value={byok} onSave={(b) => { setByok(b); localStorage.setItem("novelcraft:byok", JSON.stringify(b)); }} />
     </div>

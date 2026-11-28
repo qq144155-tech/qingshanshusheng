@@ -9,6 +9,9 @@ export const WorkspaceSchema = z.object({ version: z.literal(1), synopsis: z.str
 export type Workspace = z.infer<typeof WorkspaceSchema>;
 export type WorkspaceChapter = z.infer<typeof ChapterSchema>;
 export type WorkspaceVolume = z.infer<typeof VolumeSchema>;
+export function nextChapterNumber(w: Workspace): number {
+  return Math.max(0, ...w.volumes.flatMap(v => v.chapters).map(c => Number(c.title.match(/^第\s*(\d+)\s*章/)?.[1]) || 0)) + 1;
+}
 export const makeWorkspace = (): Workspace => ({ version: 1, synopsis: '', volumes: VOLUMES.map(v => ({ ...v, outline: '', chapters: v.chapters.map(c => ({ ...c, body: c.initial, outline: '', deletedAt: null })) })), lore: structuredClone(EXAMPLE_LORE), foreshadows: [], chapterId: DEFAULT_CHAPTER });
 export const activeVolumes = (w: Workspace) => w.volumes.map(v => ({ ...v, chapters: v.chapters.filter(c => !c.deletedAt) }));
 export function currentChapter(w: Workspace) {
@@ -31,12 +34,18 @@ export function legacyWorkspace(storage: Pick<Storage, 'getItem'>): Workspace {
   return base;
 }
 export function hasGuestWriting(w: Workspace): boolean {
-  return !!w.synopsis || w.foreshadows.length > 0 || JSON.stringify(w.lore) !== JSON.stringify(EXAMPLE_LORE) || w.volumes.some(v => v.outline || v.chapters.some(c => c.body !== c.initial || c.outline || c.deletedAt || !VOLUMES.some(x => x.chapters.some(y => y.id === c.id))));
+  return !!w.synopsis || w.foreshadows.length > 0 || JSON.stringify(w.lore) !== JSON.stringify(EXAMPLE_LORE) || w.volumes.length !== VOLUMES.length || w.volumes.some(v => v.outline || !VOLUMES.some(x => x.id === v.id && x.title === v.title) || v.chapters.some(c => c.body !== c.initial || c.outline || c.deletedAt || !VOLUMES.some(x => x.chapters.some(y => y.id === c.id && y.title === c.title))));
 }
 /** Import as separate volumes: never replace existing cloud chapters or locked rules. */
 export function mergeGuest(cloud: Workspace, guest: Workspace): Workspace {
   const prefix = `import-${crypto.randomUUID()}`;
-  return { ...cloud, volumes: [...cloud.volumes, ...guest.volumes.map(v => ({ ...v, id: `${prefix}-${v.id}`, title: `本机导入 · ${v.title}`, chapters: v.chapters.map(c => ({ ...c, id: `${prefix}-${c.id}` })) }))], lore: [...cloud.lore, ...guest.lore.filter(l => !cloud.lore.some(x => x.name === l.name)).map(l => ({ ...l, id: `${prefix}-${l.id}` }))], foreshadows: [...cloud.foreshadows, ...guest.foreshadows.map(f => ({ ...f, id: `${prefix}-${f.id}` }))], synopsis: cloud.synopsis || guest.synopsis };
+  const lore = guest.lore.flatMap(l => {
+    const existing = cloud.lore.find(x => x.name === l.name);
+    if (existing && JSON.stringify({ ...existing, id: '' }) === JSON.stringify({ ...l, id: '' })) return [];
+    return [{ ...l, id: `${prefix}-${l.id}`, name: existing ? `本机版本 · ${l.name}` : l.name, locked: existing ? false : l.locked }];
+  });
+  const synopsis = cloud.synopsis && guest.synopsis && cloud.synopsis !== guest.synopsis ? `${cloud.synopsis}\n\n【本机导入总纲，待作者核对】\n${guest.synopsis}` : cloud.synopsis || guest.synopsis;
+  return { ...cloud, volumes: [...cloud.volumes, ...guest.volumes.map(v => ({ ...v, id: `${prefix}-${v.id}`, title: `本机导入 · ${v.title}`, chapters: v.chapters.map(c => ({ ...c, id: `${prefix}-${c.id}` })) }))], lore: [...cloud.lore, ...lore], foreshadows: [...cloud.foreshadows, ...guest.foreshadows.map(f => ({ ...f, id: `${prefix}-${f.id}` }))], synopsis };
 }
 export function formatNovel(text: string): string {
   return text.replace(/\r\n?/g, '\n').split(/\n+/).map(p => p.trim()).filter(Boolean).map(p => `\u3000\u3000${p}`).join('\n\n');

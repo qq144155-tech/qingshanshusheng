@@ -11,12 +11,15 @@ function readCache(key: string): Cache | null {
 }
 export function useWorkspace() {
   const account = useAccount();
+  const mutationOwner = account.user?.id ?? null;
   const [workspace, setState] = useState<Workspace>(makeWorkspace);
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState('本地保存');
   const [conflict, setConflict] = useState<Cache | null>(null);
   const ref = useRef({ workspace, revision: 0, dirty: false, owner: null as string | null, initialized: false, generation: 0, blocked: false, fresh: true });
   const running = useRef(false);
+  const paused = useRef(false);
+  const setSyncPaused = useCallback((value: boolean) => { paused.current = value; }, []);
   const persist = () => {
     const s = ref.current;
     try { localStorage.setItem(keyFor(s.owner), JSON.stringify({ workspace: s.workspace, revision: s.revision, dirty: s.dirty })); } catch { setStatus('本机空间不足，请导出备份'); }
@@ -27,22 +30,23 @@ export function useWorkspace() {
   };
   const update = useCallback((action: SetStateAction<Workspace>) => {
     const s = ref.current;
-    if (!s.initialized) return;
+    if (!account.ready || !s.initialized || s.owner !== mutationOwner) return;
     s.workspace = typeof action === 'function' ? action(s.workspace) : action;
     s.dirty = true;
+    s.fresh = false;
     setState(s.workspace);
     persist();
     setStatus(s.owner ? '等待同步' : '本地保存');
-  }, []);
+  }, [account.ready, mutationOwner]);
   const synchronize = useCallback(async () => {
     const s = ref.current;
-    if (!s.owner || !s.initialized || s.blocked || running.current) return;
+    if (!s.owner || !s.initialized || s.blocked || paused.current || running.current) return;
     const generation = s.generation;
     const owner = s.owner;
     running.current = true;
     try {
       const read = await supabase.from('novel_workspaces').select('payload,revision').eq('user_id', owner).maybeSingle();
-      if (generation !== ref.current.generation) return;
+      if (generation !== ref.current.generation || paused.current) return;
       if (read.error) throw read.error;
       const remote = read.data ? { workspace: WorkspaceSchema.parse(read.data.payload), revision: read.data.revision, dirty: false } : null;
       if (remote && s.revision === 0) {
@@ -111,5 +115,5 @@ export function useWorkspace() {
   const found = currentChapter(workspace);
   const setText = (action: SetStateAction<string>) => update(w => { const f = currentChapter(w); if (!f) return w; const body = typeof action === 'function' ? action(f.chapter.body) : action; return editChapter(w, f.chapter.id, { body }); });
   const setLore = (action: SetStateAction<Workspace['lore']>) => update(w => ({ ...w, lore: typeof action === 'function' ? action(w.lore) : action }));
-  return { workspace, update, loaded, status, conflict, resolveConflict, retry: synchronize, found, text: found?.chapter.body ?? '', setText, lore: workspace.lore, setLore, chapterId: found?.chapter.id ?? '', setChapterId: (id: string) => update(w => ({ ...w, chapterId: id })) };
+  return { owner: account.user?.id ?? null, workspace, update, loaded, status, setSyncPaused, conflict, resolveConflict, retry: synchronize, found, text: found?.chapter.body ?? '', setText, lore: workspace.lore, setLore, chapterId: found?.chapter.id ?? '', setChapterId: (id: string) => update(w => ({ ...w, chapterId: id })) };
 }

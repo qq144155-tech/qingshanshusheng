@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { StudioResult, STUDIO_LABELS, type StudioTaskId, type StudioReport } from '@/lib/studio';
-import { currentChapter, memoryContext, editChapter, type Workspace } from '@/lib/workspace';
+import { currentChapter, memoryContext, editChapter, nextChapterNumber, type Workspace } from '@/lib/workspace';
 import type { StyleId } from '@/lib/craft-prompts';
 const field = 'w-full rounded-md border border-input bg-background p-2.5 text-sm outline-hidden focus:border-primary';
 type Props = { task: StudioTaskId | null; onClose: () => void; workspace: Workspace; update: Dispatch<SetStateAction<Workspace>>; style: StyleId; canGenerate: () => boolean; onSpend: (s: string) => void; onJump: (evidence: string) => void; onBusy: (busy: boolean) => void };
@@ -24,8 +24,11 @@ export function StudioDialog({ task, onClose, workspace: w, update, style, canGe
     if (task === 'outline' && !currentChapter(w)?.volume.outline.trim() && !idea.trim()) { toast.error('请填写本卷主线或本次推演目标'); return; }
     if ((task === 'logic' || task === 'reader') && !currentChapter(w)?.chapter.body.trim()) { toast.error('请先写入正文'); return; }
     const found = currentChapter(w);
-    const previous = w.volumes.flatMap(v => v.chapters).filter(c => !c.deletedAt && c.id !== found?.chapter.id).slice(-3).map(c => `${c.title}：${c.outline || c.body.slice(-600)}`).join('\n');
-    const context = `${memoryContext(w)}\n设定词条（含id与锁定铁律）：\n${JSON.stringify(w.lore)}\n相邻章节参考：\n${previous}\n本章正文：\n${found?.chapter.body ?? ''}`;
+    const chapters = w.volumes.flatMap(v => v.chapters).filter(c => !c.deletedAt);
+    const position = chapters.findIndex(c => c.id === found?.chapter.id);
+    const previous = chapters.slice(Math.max(0, position - 3), Math.max(0, position)).map(c => `${c.title}：${c.outline || c.body.slice(-600)}`).join('\n');
+    const planned = chapters.slice(position + 1).map(c => `${c.title}：${c.outline || '未规划'}`).join('\n');
+    const context = `${memoryContext(w)}\n设定词条（含id与锁定铁律）：\n${JSON.stringify(w.lore)}\n前章参考：\n${previous}\n已有后续章节规划（不是已发生事实）：\n${planned}\n本章正文：\n${found?.chapter.body ?? ''}`;
     if (context.length > 24000) { toast.error('当前资料过长，请先精简设定或章节后分析；稿件不会被截断修改'); return; }
     const controller = new AbortController(); ctrl.current = controller;
     setBusy(true); onBusy(true); setError(''); setReport(null); setSource(structuredClone(w)); setApplied([]);
@@ -56,14 +59,16 @@ export function StudioDialog({ task, onClose, workspace: w, update, style, canGe
     } else {
       const before = currentChapter(source); const now = currentChapter(w);
       if (!before || !now || before.chapter.id !== now.chapter.id || before.chapter.body !== now.chapter.body || !now.chapter.body.includes(issue.evidence)) { toast.warning('正文已变化，请重新分析再采纳'); return; }
-      update(s => editChapter(s, now.chapter.id, { body: now.chapter.body.replace(issue.evidence, issue.replacement) }));
+      const body = now.chapter.body.replace(issue.evidence, issue.replacement);
+      update(s => editChapter(s, now.chapter.id, { body }));
+      setSource(editChapter(w, now.chapter.id, { body }));
     }
     setApplied(a => [...a, `issue-${index}`]); toast.success('已采纳修正');
   };
   const adoptOutline = () => {
     const volume = currentChapter(w)?.volume ?? w.volumes[0]; if (!report || !volume) return;
-    const num = w.volumes.reduce((n, v) => n + v.chapters.length, 0);
-    const chapters = report.chapters.map((c, i) => ({ id: crypto.randomUUID(), title: `第${num + i + 1}章：${c.title}`, body: '', initial: '', outline: c.outline, deletedAt: null }));
+    const num = nextChapterNumber(w);
+    const chapters = report.chapters.map((c, i) => ({ id: crypto.randomUUID(), title: `第${num + i}章：${c.title}`, body: '', initial: '', outline: c.outline, deletedAt: null }));
     update(s => ({ ...s, volumes: s.volumes.map(v => v.id === volume.id ? { ...v, chapters: [...v.chapters, ...chapters] } : v) }));
     setApplied(a => [...a, 'outline']); toast.success(`已新增 ${chapters.length} 章细纲，原章节保持不变`);
   };
