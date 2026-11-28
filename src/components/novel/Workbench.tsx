@@ -13,6 +13,7 @@ import { CraftTools, type Hook } from "./CraftTools";
 import { PacingWave } from "./PacingWave";
 import { PricingDialog } from "./PricingDialog";
 import { SettingsDialog } from "./SettingsDialog";
+import { AccountMenu } from "./AccountMenu";
 import { CompliancePanel } from "./CompliancePanel";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -647,6 +648,7 @@ export function Workbench() {
               <Gem className="h-3.5 w-3.5" />{useByok ? "自有 Key" : <><span className="hidden sm:inline">剩余 </span>{formatQuota(quota)}<span className="hidden sm:inline"> 字</span></>}
             </button>
             <button onClick={() => setPricingOpen(true)} className="hidden items-center gap-1 rounded-full bg-warn px-3 py-1 text-xs font-bold text-primary-foreground hover:opacity-90 sm:flex"><Crown className="h-3.5 w-3.5" />升级 VIP</button>
+            <AccountMenu />
             <button aria-label="打开 AI 智囊" onClick={() => setRightOpen(true)} className="rounded-md bg-primary/15 p-1.5 text-primary xl:hidden"><PanelRight className="h-4 w-4" /></button>
           </div>
         </header>
