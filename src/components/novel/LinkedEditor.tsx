@@ -1,4 +1,4 @@
-import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Clapperboard, Lock, Mountain, MessageSquareQuote, Hand, Loader2 } from "lucide-react";
 import { REFINE, type RefineId } from "@/lib/craft-prompts";
 import { CATEGORIES, linkSegments, type LoreEntry, type Segment } from "@/lib/lore-data";
@@ -22,7 +22,7 @@ type Props = {
 
 const REFINE_ICONS = { env: Mountain, dialog: MessageSquareQuote, action: Hand } as const;
 
-const TYPO = "mx-auto block w-full max-w-3xl whitespace-pre-wrap break-words pb-40 pt-4 font-serif leading-[2] tracking-wide";
+const TYPO = "mx-auto block w-full max-w-3xl whitespace-pre-wrap break-words pb-10 pt-3 sm:pb-40 sm:pt-4 font-serif leading-[2] tracking-wide";
 
 export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function LinkedEditor(
   { text, onChange, lore, fontSize, readOnly, scrollRef, busy, onRefine, onTab, onSlash, hits }, ref,
@@ -68,6 +68,41 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
     el.style.height = `${el.scrollHeight}px`;
   }, [text, fontSize]);
 
+  // Re-measure when the width changes (rotation, keyboard, panels).
+  useEffect(() => {
+    const el = inner.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let w = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === w) return;
+      w = el.clientWidth;
+      el.style.height = "0px";
+      el.style.height = `${el.scrollHeight}px`;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Keep the caret visible inside the editor scroll area (soft keyboard shrinks it).
+  const revealCaret = () => {
+    requestAnimationFrame(() => {
+      const el = inner.current, box = scrollRef.current;
+      if (!el || !box || document.activeElement !== el) return;
+      const { y } = caretPoint(el);
+      const r = box.getBoundingClientRect();
+      const line = fontSize * 2;
+      if (y > r.bottom - line * 0.5) box.scrollTop += y - r.bottom + line * 1.5;
+      else if (y - line < r.top) box.scrollTop -= r.top - y + line * 1.5;
+    });
+  };
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const h = () => setTimeout(revealCaret, 50);
+    vv.addEventListener("resize", h);
+    return () => vv.removeEventListener("resize", h);
+  });
+
   const setRef = (el: HTMLTextAreaElement | null) => {
     inner.current = el;
     if (typeof ref === "function") ref(el);
@@ -93,7 +128,9 @@ export const LinkedEditor = forwardRef<HTMLTextAreaElement, Props>(function Link
           ref={setRef}
           aria-label="正文"
           value={text}
-          onChange={(e) => { onChange(e.target.value); setSel(null); }}
+          onChange={(e) => { onChange(e.target.value); setSel(null); revealCaret(); }}
+          onFocus={revealCaret}
+          onClick={revealCaret}
           onSelect={(e) => {
             if (!window.matchMedia("(pointer: coarse)").matches) return;
             const el = e.currentTarget;

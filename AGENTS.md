@@ -39,3 +39,4 @@ use the editor.
 - Quota (novelcraft:quota) is deducted client-side by generated 字 count; BYOK (novelcraft:byok) requests send the user's key per request to /api/continue, which proxies OpenAI-compatible SSE. Why: phase 5 is local-first with no accounts; real billing needs accounts + payments.
 - Purchase buttons are display-only until the user enables real payments.
 - Responsive: left panel is a Sheet below lg, right AI panel a Sheet below xl; panel JSX lives in leftPanel/rightPanel variables shared by aside and Sheet. Why: no horizontal scrolling on phones/tablets.
+- Phone (<640px) editor: director bar is in normal flow (absolute only from sm), root height follows visualViewport, and pacing wave + font toolbar hide while the textarea is focused. Why: soft keyboard must never cover text, caret or the director input.

@@ -39,6 +39,24 @@ export function Workbench() {
   const [loaded, setLoaded] = useState(false);
   const [fontSize, setFontSize] = useState(18);
   const [focus, setFocus] = useState(false);
+  // Phone soft keyboard: follow the visual viewport so nothing hides behind the keyboard.
+  const [vh, setVh] = useState<number | null>(null);
+  const [kbOpen, setKb] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const kb = kbOpen || typing;
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onResize = () => {
+      const open = window.matchMedia("(max-width: 639px)").matches && window.innerHeight - vv.height > 120;
+      setKb(open);
+      setVh(open ? vv.height : null);
+      if (open) window.scrollTo(0, 0);
+    };
+    onResize();
+    vv.addEventListener("resize", onResize);
+    return () => vv.removeEventListener("resize", onResize);
+  }, []);
   const [open, setOpen] = useState<Record<string, boolean>>({ v1: true, v2: false });
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -560,7 +578,7 @@ export function Workbench() {
   );
 
   return (
-    <div className="flex h-dvh flex-col bg-background text-foreground">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground" style={vh ? { height: vh } : undefined}>
       {/* Top bar */}
       {!focus && (
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-panel px-2 sm:gap-3 sm:px-4">
@@ -633,7 +651,7 @@ export function Workbench() {
           </div>
         </header>
       )}
-      {!focus && <PacingWave text={text} />}
+      {!focus && !kb && <PacingWave text={text} />}
 
       <div className="flex min-h-0 flex-1">
         {/* Outline */}
@@ -644,8 +662,12 @@ export function Workbench() {
         )}
 
         {/* Editor */}
-        <main className="relative flex min-w-0 flex-1 flex-col">
-          <div className="flex items-center justify-end gap-1 px-3 pt-1 sm:px-6 sm:pt-3">
+        <main
+          className="relative flex min-w-0 flex-1 flex-col"
+          onFocusCapture={(e) => { if (e.target instanceof HTMLTextAreaElement && window.matchMedia("(max-width: 639px)").matches) setTyping(true); }}
+          onBlurCapture={(e) => { if (e.target instanceof HTMLTextAreaElement) setTyping(false); }}
+        >
+          <div className={`items-center justify-end gap-1 px-3 pt-1 sm:px-6 sm:pt-3 ${kb ? "hidden" : "flex"}`}>
             <button aria-label="减小字号" onClick={() => setFontSize((s) => Math.max(14, s - 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Minus className="h-4 w-4" /></button>
             <span className="w-12 text-center text-xs tabular-nums text-muted-foreground">{fontSize}px</span>
             <button aria-label="增大字号" onClick={() => setFontSize((s) => Math.min(28, s + 1))} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><Plus className="h-4 w-4" /></button>
@@ -659,10 +681,10 @@ export function Workbench() {
           {hits && <CompliancePanel hits={hits} text={text} onReplace={(h) => replaceHits([h])} onReplaceAll={() => replaceHits(hits)} onClose={() => setHits(null)} onJump={jumpTo} />}
 
           {/* Director bar */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-2 sm:bottom-5 sm:px-6">
+          <div className="pointer-events-none flex shrink-0 justify-center border-t border-border bg-background px-2 py-1.5 sm:absolute sm:inset-x-0 sm:bottom-5 sm:border-0 sm:bg-transparent sm:px-6 sm:py-0">
             <form
               onSubmit={(e) => { e.preventDefault(); void run("director"); }}
-              className="pointer-events-auto flex w-full max-w-3xl items-center gap-2 rounded-xl border border-border bg-panel/95 p-2 shadow-glow backdrop-blur-md"
+              className="pointer-events-auto flex w-full max-w-3xl items-center gap-2 rounded-xl border border-border bg-panel/95 p-1.5 backdrop-blur-md sm:p-2 sm:shadow-glow"
             >
               <Wand2 className="ml-2 h-4 w-4 shrink-0 text-primary" />
               <input
@@ -670,7 +692,8 @@ export function Workbench() {
                 value={instruction}
                 onChange={(e) => setInstruction(e.target.value)}
                 placeholder="输入导演指令，如：让反派长老突然闯入"
-                className="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm outline-hidden placeholder:text-muted-foreground"
+                enterKeyHint="send"
+                className="min-w-0 flex-1 bg-transparent px-1 py-2 text-base sm:text-sm outline-hidden placeholder:text-muted-foreground"
               />
               {busy ? (
                 <button type="button" onClick={stop} className="flex items-center gap-1.5 rounded-lg bg-secondary px-4 py-2 text-sm font-medium hover:bg-muted">
