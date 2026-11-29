@@ -26,13 +26,16 @@ import { clampAffinity, type Relations, type Status, STATUSES } from "@/lib/rela
 import { STYLES, type RefineId, type StyleId } from "@/lib/craft-prompts";
 import { useEditorTools } from "@/hooks/use-editor-tools";
 import { useWorkspace } from "@/hooks/use-workspace";
-import { activeVolumes, editChapter, formatNovel, memoryContext } from "@/lib/workspace";
+import { activeVolumes, editChapter, formatNovel } from "@/lib/workspace";
 import { OutlinePanel } from "./OutlinePanel";
 import { StudioDialog } from "./StudioDialog";
 import { STUDIO_LABELS, type StudioTaskId } from "@/lib/studio";
 import { useQuota } from '@/hooks/use-quota';
 import { aiHeaders, quotaChanged } from '@/lib/ai-request';
 import { BookshelfDialog } from './BookshelfDialog';
+import { SandboxDialog } from "./SandboxDialog";
+import { useExtraction } from "@/hooks/use-extraction";
+import { composeContext } from "@/lib/context-composer";
 import { ImportDialog } from './ImportDialog';
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -54,6 +57,8 @@ export function Workbench() {
   const BOOK_TITLE = ws.book.title;
   const [shelfOpen,setShelfOpen] = useState(false);
   const [importOpen,setImportOpen] = useState(false);
+  const [sandboxOpen,setSandboxOpen] = useState(false);
+  const extraction = useExtraction(`${ws.owner}:${ws.book.id}`,update);
   const quotaState = useQuota(ws.owner);
   const quota = quotaState.quota;
   const [studioTask, setStudioTask] = useState<StudioTaskId | null>(null);
@@ -130,7 +135,7 @@ export function Workbench() {
   useEffect(() => {
     abortRef.current?.abort();
     setStudioTask(null); setHooks([]); setAb({ a: "", b: "", fused: "" });
-    setImportOpen(false);
+    setImportOpen(false); setSandboxOpen(false);
     setHits(null); setFormatBefore(null); setBusy(null);
   }, [ws.owner, ws.book.id]);
   useEffect(() => { setShelfOpen(false); }, [ws.owner]);
@@ -196,9 +201,8 @@ export function Workbench() {
 
   const ctxPayload = () => ({
     context: (areaRef.current?.value ?? text).slice(-20000),
-    memory: memoryContext(workspace),
-    rules: lockedRules(lore).map((l) => l.rule),
-    lore: lore.map((l) => `${l.name}${l.realm ? `（${l.realm}）` : ""}：${l.desc}`).join("\n").slice(0, 4000),
+    ...composeContext(workspace, areaRef.current?.value ?? text, instruction),
+    story: { ...workspace, sandbox: [], volumes: found ? [{ ...found.volume, chapters: [{ ...found.chapter, body: '', initial: '' }] }] : [] },
     style,
     ...(byok.provider !== "builtin" && byok.apiKey ? { byok: { provider: byok.provider, apiKey: byok.apiKey, baseUrl: byok.baseUrl } } : {}),
   });
@@ -414,7 +418,11 @@ export function Workbench() {
     toast.success(`已采纳「${h.type}」，替换章末段落`);
   };
 
-  const stop = () => abortRef.current?.abort();
+  const analyzeChapter = () => {
+    if (!found || busy || extraction.progress || !ensureQuota()) return;
+    void extraction.analyze(workspace,[{ ...found.chapter, body: areaRef.current?.value ?? text }]);
+  };
+  const stop = () => { abortRef.current?.abort(); extraction.cancel(); };
 
   const runCompliance = () => {
     const found = scanCompliance(areaRef.current?.value ?? text);
@@ -475,7 +483,7 @@ export function Workbench() {
               <button role="tab" aria-selected={leftTab === "people"} onClick={() => setLeftTab("people")} className={`flex items-center justify-center gap-1 rounded px-2 py-1.5 ${leftTab === "people" ? "bg-card text-primary" : "text-muted-foreground hover:text-foreground"}`}><Users className="h-3.5 w-3.5" />人物</button>
             </div>
             {leftTab === "people" && <RelationsPanel characters={lore.filter((l) => l.category === "character").map((l) => l.name)} rel={rel} onChange={setRel} onAnalyze={() => void analyzeRelations()} busy={busy} />}
-            {leftTab === "lore" && <><div className="mb-3 grid grid-cols-2 gap-2"><Button size="sm" variant="outline" disabled={!!busy || !loaded} onClick={() => { setLeftOpen(false); setStudioTask("lore-audit"); }}><Sparkles />逻辑自检</Button><Button size="sm" variant="outline" disabled={!!busy || !loaded} onClick={() => { setLeftOpen(false); setStudioTask("worldbuild"); }}><Plus />沙盘拓建</Button></div><LorePanel lore={lore} onChange={setLore} onLoadExample={loadExample} /></>}
+            {leftTab === "lore" && <><Button variant="outline" size="sm" className="mb-3 w-full justify-between" onClick={() => { setLeftOpen(false); setSandboxOpen(true); }}><Library />设定沙盒<span className="text-primary">{workspace.sandbox.length}</span></Button><div className="mb-3 grid grid-cols-2 gap-2"><Button size="sm" variant="outline" disabled={!!busy || !loaded} onClick={() => { setLeftOpen(false); setStudioTask("lore-audit"); }}><Sparkles />逻辑自检</Button><Button size="sm" variant="outline" disabled={!!busy || !loaded} onClick={() => { setLeftOpen(false); setStudioTask("worldbuild"); }}><Plus />沙盘拓建</Button></div><LorePanel lore={lore} onChange={setLore} onLoadExample={loadExample} /></>}
             {leftTab === "toc" && <OutlinePanel workspace={workspace} update={update} selected={chapterId} onSelect={switchChapter} onOutline={() => { setLeftOpen(false); setStudioTask("outline"); }} disabled={!!busy || !loaded} />}
 
     </>
@@ -532,6 +540,9 @@ export function Workbench() {
             </div>
             {abMode && <ABPanel ab={ab} busy={busy} onAdopt={(t, l) => void adoptText(t, l)} onFuse={() => void runFuse()} />}
             {busy && <p className="mt-4 flex items-center gap-2 text-xs text-primary"><Loader2 className="h-3.5 w-3.5 animate-spin" />AI 生成中……</p>}
+            <Button variant="outline" size="sm" className="mt-4 w-full" disabled={!!busy || !!extraction.progress || !loaded || !text.trim()} onClick={analyzeChapter}><Sparkles />逆向萃取本章设定与冲突</Button>
+            {extraction.progress && <div role="status" className="mt-2 flex items-center gap-2 text-xs text-primary"><Loader2 className="h-4 w-4 animate-spin" /><span className="min-w-0 flex-1">{extraction.progress}</span><Button size="sm" variant="ghost" onClick={extraction.cancel}>停止分析</Button></div>}
+            <Button variant="ghost" size="sm" className="mt-1 w-full" onClick={() => { setRightOpen(false); setSandboxOpen(true); }}>设定沙盒 · {workspace.sandbox.length} 条待办</Button>
             <details className="my-4 border-y border-border py-3" open><summary className="cursor-pointer text-sm font-semibold">审查与灵感</summary><div className="mt-3 grid grid-cols-2 gap-2">{(["logic", "reader", "names", "outline"] as StudioTaskId[]).map(t => <Button key={t} variant="outline" size="sm" className="min-w-0 px-2 text-xs" disabled={!!busy || !loaded} onClick={() => { setRightOpen(false); setStudioTask(t); }}><Sparkles />{STUDIO_LABELS[t]}</Button>)}</div></details>
             <CraftTools
               busy={busy}
@@ -718,7 +729,8 @@ export function Workbench() {
         </SheetContent>
       </Sheet>
       <BookshelfDialog open={shelfOpen} onClose={() => setShelfOpen(false)} shelf={ws.shelf} update={ws.updateShelf} disabled={!!busy || !loaded} />
-      <ImportDialog key={`${ws.owner}:${ws.book.id}:${importOpen}`} open={importOpen} onClose={() => setImportOpen(false)} workspace={workspace} update={update} />
+      <ImportDialog key={`${ws.owner}:${ws.book.id}:${importOpen}`} open={importOpen} onClose={() => setImportOpen(false)} workspace={workspace} update={update} canAnalyze={ensureQuota} onAnalyze={(w,chapters) => void extraction.analyze(w,chapters)} />
+      <SandboxDialog key={`${ws.owner}:${ws.book.id}`} open={sandboxOpen} onClose={() => setSandboxOpen(false)} workspace={workspace} update={update} disabled={!!busy || !loaded} onJump={p => { setSandboxOpen(false); setLeftOpen(false); setRightOpen(false); setChapterId(p.chapterId); window.setTimeout(() => { const el = areaRef.current; if (!el) return; const i = el.value.indexOf(p.evidence); if (i >= 0) { el.focus(); el.setSelectionRange(i,i+p.evidence.length); } },100); }} />
       <StudioDialog key={`${ws.owner}:${ws.book.id}`} task={studioTask} onClose={() => setStudioTask(null)} workspace={workspace} update={update} style={style} canGenerate={ensureQuota} onSpend={spendBuiltin} onBusy={b => setBusy(b ? "studio" : null)} onJump={evidence => { const i = text.indexOf(evidence); if (i < 0) { toast.warning("原文已变化，请重新审查"); return; } requestAnimationFrame(() => { areaRef.current?.focus(); areaRef.current?.setSelectionRange(i, i + evidence.length); }); }} />
       <Dialog open={!!ws.conflict}><DialogContent className="w-[calc(100%-1.5rem)] rounded-lg [&>button:last-child]:hidden"><DialogTitle>发现另一台设备的新版本</DialogTitle><DialogDescription>不会自动覆盖；选择后会保留两版的本机备份，合并会将本机作品作为独立副本保留，不覆盖云端原作。</DialogDescription><Button variant="outline" onClick={() => downloadText(JSON.stringify(ws.shelf, null, 2), "NovelCraft-本机稿件备份.json", "application/json")}><Download />先下载本机备份</Button><div className="flex flex-wrap gap-2"><Button onClick={() => ws.resolveConflict("merge")}>保留两版并合并</Button><Button variant="outline" onClick={() => ws.resolveConflict("cloud")}>采用云端版本</Button><Button variant="outline" onClick={() => ws.resolveConflict("local")}>采用本机版本</Button></div></DialogContent></Dialog>
       <PricingDialog open={pricingOpen} onOpenChange={setPricingOpen} quota={quota} plan={quotaState.plan} history={quotaState.history} signedIn={!!ws.owner} error={quotaState.error} onRefresh={() => void quotaState.refresh()} />

@@ -1,19 +1,20 @@
 import { z } from 'zod';
 import { VOLUMES, DEFAULT_CHAPTER } from './novel-data';
 import { EXAMPLE_LORE } from './lore-data';
+import { SandboxItemSchema, StateSchema, HookStatus } from './sandbox-schema';
 
-export const LoreSchema = z.object({ id: z.string(), category: z.enum(['realm','faction','character','artifact']), name: z.string(), aliases: z.array(z.string()), desc: z.string(), realm: z.string(), rule: z.string(), locked: z.boolean(), forbid: z.array(z.string()) });
+export const LoreSchema = z.object({ id: z.string(), category: z.enum(['realm','faction','character','artifact']), name: z.string(), aliases: z.array(z.string()), desc: z.string(), realm: z.string(), rule: z.string(), locked: z.boolean(), forbid: z.array(z.string()), characterRole: z.enum(['main','supporting','unknown']).optional(), taboo: z.string().optional() });
 export const ChapterSchema = z.object({ id: z.string(), title: z.string(), initial: z.string().default(''), body: z.string(), outline: z.string().default(''), deletedAt: z.string().nullable().default(null) });
 export const VolumeSchema = z.object({ id: z.string(), title: z.string(), outline: z.string().default(''), chapters: z.array(ChapterSchema) });
 export const RelationsSchema = z.object({ statuses: z.record(z.string(), z.enum(['存活','重伤','隐匿'])), links: z.array(z.object({ id: z.string(), from: z.string(), to: z.string(), affinity: z.number(), note: z.string() })) });
-export const WorkspaceSchema = z.object({ version: z.literal(1), synopsis: z.string(), volumes: z.array(VolumeSchema), lore: z.array(LoreSchema), foreshadows: z.array(z.object({ id: z.string(), text: z.string(), resolved: z.boolean() })), chapterId: z.string(), relations: RelationsSchema.default({ statuses: {}, links: [] }) });
+export const WorkspaceSchema = z.object({ version: z.literal(1), synopsis: z.string(), volumes: z.array(VolumeSchema), lore: z.array(LoreSchema), foreshadows: z.array(z.object({ id: z.string(), text: z.string(), resolved: z.boolean(), status: HookStatus.optional() })), sandbox: z.array(SandboxItemSchema).default([]), stateLedger: z.array(StateSchema).default([]), chapterId: z.string(), relations: RelationsSchema.default({ statuses: {}, links: [] }) });
 export type Workspace = z.infer<typeof WorkspaceSchema>;
 export type WorkspaceChapter = z.infer<typeof ChapterSchema>;
 export type WorkspaceVolume = z.infer<typeof VolumeSchema>;
 export function nextChapterNumber(w: Workspace): number {
   return Math.max(0, ...w.volumes.flatMap(v => v.chapters).map(c => Number(c.title.match(/^第\s*(\d+)\s*章/)?.[1]) || 0)) + 1;
 }
-export const makeWorkspace = (): Workspace => ({ version: 1, synopsis: '', volumes: VOLUMES.map(v => ({ ...v, outline: '', chapters: v.chapters.map(c => ({ ...c, body: c.initial, outline: '', deletedAt: null })) })), lore: structuredClone(EXAMPLE_LORE), foreshadows: [], chapterId: DEFAULT_CHAPTER, relations: { statuses: { 林轩: '存活', 苏清寒: '存活' }, links: [{ id: 'l1', from: '林轩', to: '苏清寒', affinity: 30, note: '敬畏中带戒备' }] } });
+export const makeWorkspace = (): Workspace => ({ version: 1, synopsis: '', volumes: VOLUMES.map(v => ({ ...v, outline: '', chapters: v.chapters.map(c => ({ ...c, body: c.initial, outline: '', deletedAt: null })) })), lore: structuredClone(EXAMPLE_LORE), foreshadows: [], sandbox: [], stateLedger: [], chapterId: DEFAULT_CHAPTER, relations: { statuses: { 林轩: '存活', 苏清寒: '存活' }, links: [{ id: 'l1', from: '林轩', to: '苏清寒', affinity: 30, note: '敬畏中带戒备' }] } });
 export const activeVolumes = (w: Workspace) => w.volumes.map(v => ({ ...v, chapters: v.chapters.filter(c => !c.deletedAt) }));
 export function currentChapter(w: Workspace) {
   for (const volume of activeVolumes(w)) { const chapter = volume.chapters.find(c => c.id === w.chapterId); if (chapter) return { volume, chapter }; }
@@ -36,7 +37,7 @@ export function legacyWorkspace(storage: Pick<Storage, 'getItem'>): Workspace {
   return base;
 }
 export function hasGuestWriting(w: Workspace): boolean {
-  return !!w.synopsis || w.foreshadows.length > 0 || JSON.stringify(w.lore) !== JSON.stringify(EXAMPLE_LORE) || w.volumes.length !== VOLUMES.length || w.volumes.some(v => v.outline || !VOLUMES.some(x => x.id === v.id && x.title === v.title) || v.chapters.some(c => c.body !== c.initial || c.outline || c.deletedAt || !VOLUMES.some(x => x.chapters.some(y => y.id === c.id && y.title === c.title))));
+  return !!w.sandbox.length || !!w.stateLedger.length || !!w.synopsis || w.foreshadows.length > 0 || JSON.stringify(w.lore) !== JSON.stringify(EXAMPLE_LORE) || w.volumes.length !== VOLUMES.length || w.volumes.some(v => v.outline || !VOLUMES.some(x => x.id === v.id && x.title === v.title) || v.chapters.some(c => c.body !== c.initial || c.outline || c.deletedAt || !VOLUMES.some(x => x.chapters.some(y => y.id === c.id && y.title === c.title))));
 }
 /** Import as separate volumes: never replace existing cloud chapters or locked rules. */
 export function mergeGuest(cloud: Workspace, guest: Workspace): Workspace {

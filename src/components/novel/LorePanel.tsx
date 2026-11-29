@@ -84,7 +84,7 @@ export function LorePanel({ lore, onChange, onLoadExample }: Props) {
 function EntryForm({ entry, onSave, onCancel }: { entry: LoreEntry; onSave: (p: Partial<LoreEntry>) => void; onCancel: () => void }) {
   const [f, setF] = useState({
     name: entry.name, aliases: entry.aliases.join("，"), desc: entry.desc, realm: entry.realm,
-    rule: entry.rule, locked: entry.locked, forbid: entry.forbid.join("，"),
+    rule: entry.rule, locked: entry.locked, forbid: entry.forbid.join("，"), characterRole: entry.characterRole ?? "unknown", taboo: entry.taboo ?? "",
   });
   const inp = "w-full rounded border border-input bg-background px-1.5 py-1 text-xs outline-hidden focus:border-primary";
   return (
@@ -92,6 +92,7 @@ function EntryForm({ entry, onSave, onCancel }: { entry: LoreEntry; onSave: (p: 
       <input aria-label="词条名称" className={inp} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="词条名称" />
       <input aria-label="关联关键词" className={inp} value={f.aliases} onChange={(e) => setF({ ...f, aliases: e.target.value })} placeholder="其他关键词（逗号分隔）" />
       <textarea aria-label="设定详情" className={`${inp} h-16 resize-none`} value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} placeholder="设定详情" />
+      {entry.category === "character" && <><select aria-label="角色层级" className={inp} value={f.characterRole} onChange={e => { const value = e.target.value; if (value === "main" || value === "supporting" || value === "unknown") setF({ ...f, characterRole:value }); }}><option value="unknown">未区分</option><option value="main">主要角色</option><option value="supporting">配角</option></select><input aria-label="性格禁忌" className={inp} value={f.taboo} onChange={e => setF({ ...f,taboo:e.target.value })} placeholder="性格禁忌" /></>}
       <input aria-label="境界要求" className={inp} value={f.realm} onChange={(e) => setF({ ...f, realm: e.target.value })} placeholder="境界要求" />
       <input aria-label="铁律" className={inp} value={f.rule} onChange={(e) => setF({ ...f, rule: e.target.value })} placeholder="铁律（可选）" />
       <input aria-label="违规词" className={inp} value={f.forbid} onChange={(e) => setF({ ...f, forbid: e.target.value })} placeholder="违规词，出现即报警（逗号分隔）" />
@@ -99,7 +100,7 @@ function EntryForm({ entry, onSave, onCancel }: { entry: LoreEntry; onSave: (p: 
       <div className="flex justify-end gap-1">
         <button onClick={onCancel} className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-secondary"><X className="h-3 w-3" />取消</button>
         <button
-          onClick={() => onSave({ name: f.name.trim() || "未命名", aliases: split(f.aliases), desc: f.desc, realm: f.realm, rule: f.rule.trim(), locked: f.locked && !!f.rule.trim(), forbid: split(f.forbid) })}
+          onClick={() => onSave({ name: f.name.trim() || "未命名", aliases: split(f.aliases), desc: f.desc, realm: f.realm, rule: f.rule.trim(), locked: f.locked && !!f.rule.trim(), forbid: split(f.forbid), characterRole: f.characterRole, taboo: f.taboo })}
           className="flex items-center gap-1 rounded bg-primary px-2 py-1 text-xs font-medium text-primary-foreground"
         ><Check className="h-3 w-3" />保存</button>
       </div>

@@ -43,9 +43,12 @@ use the editor.
 - Phone (<640px) editor: director bar is in normal flow (absolute only from sm), root height follows visualViewport, and pacing wave + font toolbar hide while the textarea is focused. Why: soft keyboard must never cover text, caret or the director input.
 - Author accounts use Lovable Cloud auth (email/password, Google, Lovable) at public /auth; workbench stays public and shows AccountMenu. Pen name lives in public.profiles (owner-only RLS, created by signup trigger). Why: writing must work signed out; account data is server-side.
 - Workspace documents are validated through src/lib/workspace.ts; OutlinePanel owns directory controls, StudioDialog owns author-reviewed AI reports, and /api/public/studio only processes caller-supplied data. Why: public AI tools must never read private workspace rows.
-- Send the three outline levels and unresolved foreshadows to all writing and studio prompts; AI suggestions require explicit adoption and exact-source checks. Why: long-form memory and stale-report protection avoid unwanted manuscript edits.
+- Send all three outline levels to writing and studio prompts; writing selects relevant lore, confirmed state and up to two unresolved hooks while preserving every locked rule; AI suggestions require explicit adoption and exact-source checks. Why: long-form memory and stale-report protection avoid unwanted manuscript edits.
 - Zen mode hides director, lore overlays, side panels, and refinement tools but keeps an always-visible exit control. Why: mobile editing must stay distraction-free without trapping the author.
 - Bind workspace mutations to the current account and abort/clear AI drafts on identity changes; merge conflicting guest lore as unlocked alternate cards. Why: delayed AI output must not leak between accounts or silently replace locked rules.
 
 - MCP exposes read-only owner-scoped cloud bookshelf tools with OAuth client-claim validation; browser WebMCP reads only the mounted editor. Why: assistant connections must not bypass RLS, consume quota, or mutate drafts.
 - OAuth consent returns through a canonical same-origin next path across all login methods. Why: preserve authorization requests without open redirects.
+
+- Sandbox extraction uses sequential bounded caller-supplied fragments through meteredAI; proposals carry exact chapter evidence, source fingerprints and target baselines, and only author-reviewed atomic deltas may change lore/state/hooks. Why: avoid hallucinated canon, stale edits, quota replays and account/book leakage.
+- Workspace sandbox and state arrays default empty on legacy reads; hook status falls back to the legacy resolved flag and changes keep both synchronized. Why: old local and cloud manuscripts remain readable.

@@ -15,6 +15,7 @@ import { Route as McpRouteImport } from './routes/mcp'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as ApiContinueRouteImport } from './routes/api/continue'
+import { Route as ApiExtractRouteImport } from './routes/api/extract'
 import { Route as ApiHooksRouteImport } from './routes/api/hooks'
 import { Route as ApiRelationsRouteImport } from './routes/api/relations'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
@@ -51,6 +52,11 @@ const ApiContinueRoute = ApiContinueRouteImport.update({
   path: '/api/continue',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiExtractRoute = ApiExtractRouteImport.update({
+  id: '/api/extract',
+  path: '/api/extract',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiHooksRoute = ApiHooksRouteImport.update({
   id: '/api/hooks',
   path: '/api/hooks',
@@ -79,6 +85,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/api/continue': typeof ApiContinueRoute
+  '/api/extract': typeof ApiExtractRoute
   '/api/hooks': typeof ApiHooksRoute
   '/api/relations': typeof ApiRelationsRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
@@ -91,6 +98,7 @@ export interface FileRoutesByTo {
   '/reset-password': typeof ResetPasswordRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/api/continue': typeof ApiContinueRoute
+  '/api/extract': typeof ApiExtractRoute
   '/api/hooks': typeof ApiHooksRoute
   '/api/relations': typeof ApiRelationsRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
@@ -104,6 +112,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/api/continue': typeof ApiContinueRoute
+  '/api/extract': typeof ApiExtractRoute
   '/api/hooks': typeof ApiHooksRoute
   '/api/relations': typeof ApiRelationsRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
@@ -118,6 +127,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/.well-known/oauth-protected-resource'
     | '/api/continue'
+    | '/api/extract'
     | '/api/hooks'
     | '/api/relations'
     | '/.lovable/oauth/consent'
@@ -130,6 +140,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/.well-known/oauth-protected-resource'
     | '/api/continue'
+    | '/api/extract'
     | '/api/hooks'
     | '/api/relations'
     | '/.lovable/oauth/consent'
@@ -142,6 +153,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/.well-known/oauth-protected-resource'
     | '/api/continue'
+    | '/api/extract'
     | '/api/hooks'
     | '/api/relations'
     | '/.lovable/oauth/consent'
@@ -155,6 +167,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   ApiContinueRoute: typeof ApiContinueRoute
+  ApiExtractRoute: typeof ApiExtractRoute
   ApiHooksRoute: typeof ApiHooksRoute
   ApiRelationsRoute: typeof ApiRelationsRoute
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
@@ -205,6 +218,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiContinueRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/extract': {
+      id: '/api/extract'
+      path: '/api/extract'
+      fullPath: '/api/extract'
+      preLoaderRoute: typeof ApiExtractRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/hooks': {
       id: '/api/hooks'
       path: '/api/hooks'
@@ -244,6 +264,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotwellKnownChar93OauthProtectedResourceRoute:
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
   ApiContinueRoute: ApiContinueRoute,
+  ApiExtractRoute: ApiExtractRoute,
   ApiHooksRoute: ApiHooksRoute,
   ApiRelationsRoute: ApiRelationsRoute,
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,

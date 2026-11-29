@@ -18,7 +18,7 @@ export function activeBook(s: Shelf): Book {
   return book;
 }
 export function blankDocument(): Workspace {
-  return { version: 1, synopsis: '', lore: [], foreshadows: [], chapterId: 'chapter-1', relations: { statuses: {}, links: [] }, volumes: [{ id: 'volume-1', title: '第一卷', outline: '', chapters: [{ id: 'chapter-1', title: '第1章：新章节', body: '', initial: '', outline: '', deletedAt: null }] }] };
+  return { version: 1, synopsis: '', lore: [], foreshadows: [], sandbox: [], stateLedger: [], chapterId: 'chapter-1', relations: { statuses: {}, links: [] }, volumes: [{ id: 'volume-1', title: '第一卷', outline: '', chapters: [{ id: 'chapter-1', title: '第1章：新章节', body: '', initial: '', outline: '', deletedAt: null }] }] };
 }
 export function createBook(fields: Pick<Book,'title'|'genre'|'description'|'penName'|'tone'>): Book {
   return { ...fields, title: fields.title.trim(), id: crypto.randomUUID(), document: blankDocument(), updatedAt: new Date().toISOString(), archived: false, deletedAt: null };

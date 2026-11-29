@@ -22,6 +22,14 @@ describe('server-authoritative AI access and settlement',()=>{
     expect(mocks.rpc).toHaveBeenCalledWith('reserve_ai_quota',{p_user:'verified-author',p_task:'continue',p_max:2000});
     expect(mocks.rpc).toHaveBeenCalledWith('settle_ai_quota',{p_request:'request-1',p_used:2});
   });
+  it('requires login for extraction and settles its generated prose under the account quota',async()=>{
+    const generate=vi.fn();
+    expect((await meteredAI(new Request('https://app.example/api/extract'),'extract',generate)).status).toBe(401);
+    expect(generate).not.toHaveBeenCalled();
+    await meteredAI(request(),'extract',async()=>Response.json({ detail:'新增设定',kind:'entity',chapterId:'c15' }));
+    expect(mocks.rpc).toHaveBeenCalledWith('reserve_ai_quota',{p_user:'verified-author',p_task:'extract',p_max:10000});
+    expect(mocks.rpc).toHaveBeenCalledWith('settle_ai_quota',{p_request:'request-1',p_used:4});
+  });
   it('blocks depleted quota before any AI call',async()=>{
     mocks.rpc.mockResolvedValue({data:null,error:{message:'QUOTA_EXHAUSTED'}});
     const generate=vi.fn(); const res=await meteredAI(request(),'hooks',generate);

@@ -2,10 +2,13 @@ import { meteredAI } from '@/lib/ai-access';
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { ANTI_AI, REFINE, STYLES } from "@/lib/craft-prompts";
+import { WorkspaceSchema } from "@/lib/workspace";
+import { composeContext } from "@/lib/context-composer";
 import { BYOK_PRESETS } from "@/lib/quota";
 
 const Body = z.object({
   context: z.string().max(20000),
+  story: WorkspaceSchema.optional(),
   task: z.enum(["continue", "fight", "refine", "fuse"]).default("continue"),
   mode: z.enum(["steady", "danger", "twist", "director"]).default("steady"),
   instruction: z.string().max(500).optional(),
@@ -39,7 +42,8 @@ export const Route = createFileRoute("/api/continue")({
         const d = parsed.data;
         return meteredAI(request, d.task, async (_budget) => {
         const { streamResponse, GatewayError } = await import("@lovable.dev/ai-gateway");
-        const base = `${d.memory ? `大纲与伏笔记忆：\n${d.memory}\n\n` : ""}${d.lore ? `世界观设定：\n${d.lore}\n\n` : ""}${d.rules.length ? `【锁定铁律——绝对不可违反，否则战力崩坏】：\n${d.rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n\n` : ""}`;
+        const composed = d.story ? composeContext(d.story, d.context, [d.instruction, d.fight?.a, d.fight?.b, d.fight?.skill, d.refine?.text].filter(Boolean).join(" ")) : d;
+        const base = `${composed.memory ? `大纲与伏笔记忆：\n${composed.memory}\n\n` : ""}${composed.lore ? `世界观设定：\n${composed.lore}\n\n` : ""}${composed.rules.length ? `【锁定铁律——绝对不可违反，否则战力崩坏】：\n${composed.rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n\n` : ""}`;
         let task: string;
         let input: string;
         if (d.task === "fight" && d.fight) {

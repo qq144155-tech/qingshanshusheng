@@ -3,7 +3,7 @@ import { LoreSchema } from './workspace';
 export const StudioTask = z.enum(['lore-audit', 'worldbuild', 'outline', 'logic', 'reader', 'names']);
 export type StudioTaskId = z.infer<typeof StudioTask>;
 export const STUDIO_LABELS: Record<StudioTaskId, string> = { 'lore-audit': 'AI 逻辑自检', worldbuild: '世界观沙盘拓建', outline: 'AI 细纲推演', logic: '剧情自洽巡检', reader: '读者心理雷达', names: '网文灵感起名器' };
-export const StudioResult = z.object({ summary: z.string(), score: z.number().min(0).max(100), issues: z.array(z.object({ title: z.string(), severity: z.enum(['high','medium','low']), evidence: z.string(), reason: z.string(), suggestion: z.string(), targetId: z.string(), replacement: z.string() })), entries: z.array(LoreSchema), chapters: z.array(z.object({ title: z.string(), outline: z.string() })) });
+export const StudioResult = z.object({ summary: z.string(), score: z.number().min(0).max(100), issues: z.array(z.object({ title: z.string(), severity: z.enum(['high','medium','low']), evidence: z.string(), reason: z.string(), suggestion: z.string(), targetId: z.string(), replacement: z.string() })), entries: z.array(LoreSchema.omit({ characterRole: true, taboo: true })), chapters: z.array(z.object({ title: z.string(), outline: z.string() })) });
 export type StudioReport = z.infer<typeof StudioResult>;
 export const STUDIO_PROMPTS: Record<StudioTaskId, string> = {
   'lore-audit': '交叉审查全部设定之间的境界跨度、寿元与时间线、宗门恩怨、能力和法宝代价规则。区分确定冲突与缺少信息，不捏造原设定。issues.evidence 必须是对应设定desc中的连续原文，targetId填写设定id，replacement为仅替换该原文的修正文案，不改变锁定铁律。无冲突则issues为空，不为了输出而找茬。',

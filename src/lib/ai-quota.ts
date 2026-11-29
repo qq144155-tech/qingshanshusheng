@@ -12,6 +12,6 @@ export const AI_RESERVATION = 10000;
 export function generatedWords(value: unknown): number {
   if (typeof value === 'string') return countWords(value);
   if (Array.isArray(value)) return value.reduce<number>((n,v) => n + generatedWords(v),0);
-  if (value && typeof value === 'object') return Object.entries(value).reduce((n,[key,v]) => ['id','targetId','category','severity','status','type'].includes(key) ? n : n + generatedWords(v),0);
+  if (value && typeof value === 'object') return Object.entries(value).reduce((n,[key,v]) => ['id','targetId','chapterId','category','severity','status','type','kind','role','hookStatus','sourceHash','baseline'].includes(key) ? n : n + generatedWords(v),0);
   return 0;
 }

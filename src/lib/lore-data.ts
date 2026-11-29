@@ -13,6 +13,8 @@ export type LoreEntry = {
   locked: boolean;
   /** Phrases that break the rule when they appear in the chapter. */
   forbid: string[];
+  characterRole?: "main" | "supporting" | "unknown" | undefined;
+  taboo?: string | undefined;
 };
 
 export const CATEGORIES: { id: LoreCategory; label: string }[] = [
